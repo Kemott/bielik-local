@@ -67,6 +67,63 @@ def annotation_to_schema(annotation: Any) -> dict[str, Any]:
     raise TypeError(f"Unsupported tool parameter annotation: {annotation!r}")
 
 
+def validate_schema_definition(schema: dict[str, Any], path: str = "parameters") -> None:
+    """Validate the JSON Schema subset supported by the tool argument validator."""
+    if not isinstance(schema, dict):
+        raise TypeError(f"Schema at {path} must be an object")
+
+    if "anyOf" in schema:
+        variants = schema["anyOf"]
+        if not isinstance(variants, list) or not variants:
+            raise TypeError(f"Schema anyOf at {path} must be a non-empty list")
+        for index, variant in enumerate(variants):
+            validate_schema_definition(variant, f"{path}.anyOf[{index}]")
+        return
+
+    if "enum" in schema:
+        values = schema["enum"]
+        if not isinstance(values, list) or not values:
+            raise TypeError(f"Schema enum at {path} must be a non-empty list")
+        try:
+            import json
+            json.dumps(values, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise TypeError(f"Schema enum at {path} must contain JSON values") from error
+        return
+
+    expected = schema.get("type")
+    if expected is None:
+        if schema:
+            raise TypeError(f"Unsupported schema definition at {path}")
+        return
+    if expected not in {"string", "integer", "number", "boolean", "null", "object", "array"}:
+        raise TypeError(f"Unsupported schema type {expected!r} at {path}")
+
+    if expected == "object":
+        properties = schema.get("properties", {})
+        required = schema.get("required", [])
+        additional = schema.get("additionalProperties", True)
+        if not isinstance(properties, dict) or not all(
+            isinstance(key, str) for key in properties
+        ):
+            raise TypeError(f"Schema properties at {path} must use string keys")
+        if not isinstance(required, list) or not all(
+            isinstance(key, str) for key in required
+        ):
+            raise TypeError(f"Schema required at {path} must be a list of strings")
+        if any(key not in properties for key in required):
+            raise ValueError(f"Schema required at {path} references an unknown property")
+        if not isinstance(additional, (bool, dict)):
+            raise TypeError(f"Schema additionalProperties at {path} must be boolean or object")
+        for key, value in properties.items():
+            validate_schema_definition(value, f"{path}.{key}")
+        if isinstance(additional, dict):
+            validate_schema_definition(additional, f"{path}.additionalProperties")
+
+    if expected == "array":
+        validate_schema_definition(schema.get("items", {}), f"{path}.items")
+
+
 def validate_arguments(
     schema: dict[str, Any],
     arguments: dict[str, Any],
