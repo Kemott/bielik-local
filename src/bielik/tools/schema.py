@@ -71,6 +71,15 @@ def validate_schema_definition(schema: dict[str, Any], path: str = "parameters")
     """Validate the JSON Schema subset supported by the tool argument validator."""
     if not isinstance(schema, dict):
         raise TypeError(f"Schema at {path} must be an object")
+    supported_keys = {
+        "type", "description", "title", "anyOf", "enum",
+        "properties", "required", "additionalProperties", "items",
+    }
+    unknown_keys = set(schema) - supported_keys
+    if unknown_keys:
+        raise TypeError(
+            f"Unsupported schema keyword(s) at {path}: {', '.join(sorted(unknown_keys))}"
+        )
 
     if "anyOf" in schema:
         variants = schema["anyOf"]
@@ -93,9 +102,9 @@ def validate_schema_definition(schema: dict[str, Any], path: str = "parameters")
 
     expected = schema.get("type")
     if expected is None:
-        if schema:
-            raise TypeError(f"Unsupported schema definition at {path}")
-        return
+        if set(schema).issubset({"description", "title"}):
+            return
+        raise TypeError(f"Unsupported schema definition at {path}")
     if expected not in {"string", "integer", "number", "boolean", "null", "object", "array"}:
         raise TypeError(f"Unsupported schema type {expected!r} at {path}")
 
