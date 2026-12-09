@@ -41,8 +41,8 @@ class Tool:
         return self.function(*args, **kwargs)
 
 
-def tool(function: Callable[..., Any] | None = None, *, name: str | None = None, description: str | None = None):
+def tool(function: Callable[..., Any] | None = None, *, name: str | None = None, description: str | None = None, requires_approval: bool = False):
     """Decorator supporting bare and configured use."""
     def decorate(target: Callable[..., Any]) -> Tool:
-        return Tool(target, name=name, description=description)
+        return Tool(target, name=name, description=description, requires_approval=requires_approval)
     return decorate(function) if function is not None else decorate
