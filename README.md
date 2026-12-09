@@ -11,19 +11,27 @@ Bielik GGUF inference through [`llama-cpp-python`](https://github.com/abetlen/ll
 ## Requirements
 
 - Python 3.10+
-- A compatible GGUF model
-- A working `llama-cpp-python` installation
+- For local inference only: a compatible GGUF model and the optional
+  `llama-cpp-python` backend
 
 ## Installation
 
-Install from PyPI:
+Install the lightweight core package:
 
 ```bash
 pip install bielik-local
 ```
 
-The first initialization without an explicit model path downloads the default
-GGUF model from Hugging Face into `~/.bielik/models`.
+The core package includes the agent, tool execution and OpenAI-compatible HTTP
+providers. To enable local GGUF inference and automatic model downloads, install
+the optional local dependencies:
+
+```bash
+pip install "bielik-local[local]"
+```
+
+The first local initialization without an explicit model path downloads the
+default GGUF model from Hugging Face into `~/.bielik/models`.
 
 ## Basic usage
 
