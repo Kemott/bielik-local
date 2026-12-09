@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from .config import DEFAULT_CONTEXT_SIZE
-from .exceptions import BielikError
+from .exceptions import BielikError, ModelGenerationError
 from .message import Message
 from .providers import BielikLocalProvider, ModelProvider
 from .response import ModelResponse
@@ -36,6 +36,8 @@ class Agent:
         provider: ModelProvider | None = None,
     ) -> None:
         """Create an agent, downloading the default model when needed."""
+        if system_prompt is not None and not isinstance(system_prompt, str):
+            raise TypeError("system_prompt must be a string or None")
         if provider is not None and (
             model_path is not None or gpu != "auto" or context_size != DEFAULT_CONTEXT_SIZE
         ):
@@ -66,6 +68,8 @@ class Agent:
 
         messages = [*self._history, Message(role="user", content=prompt)]
         response = self._provider.generate(messages)
+        if not isinstance(response, str):
+            raise ModelGenerationError("Model provider generate() must return a string")
         self._history.extend(
             [
                 Message(role="user", content=prompt),
@@ -96,6 +100,12 @@ class Agent:
             raise TypeError("prompt must be a string")
         if not prompt.strip():
             raise ValueError("prompt must not be empty")
+        if not isinstance(executor, ToolExecutor):
+            raise TypeError("executor must be a ToolExecutor")
+        if approval_callback is not None and not callable(approval_callback):
+            raise TypeError("approval_callback must be callable or None")
+        if checkpoint_callback is not None and not callable(checkpoint_callback):
+            raise TypeError("checkpoint_callback must be callable or None")
         if not isinstance(max_iterations, int) or isinstance(max_iterations, bool) or max_iterations < 1:
             raise ValueError("max_iterations must be a positive integer")
         if not isinstance(max_tool_calls, int) or isinstance(max_tool_calls, bool) or max_tool_calls < 1:
@@ -137,7 +147,11 @@ class Agent:
             if time_budget_exceeded():
                 checkpoint()
                 raise ToolLoopLimitError("Agent exceeded its execution time budget")
-            response: ModelResponse = self._provider.generate_response(messages, definitions)
+            response = self._provider.generate_response(messages, definitions)
+            if not isinstance(response, ModelResponse):
+                raise ModelGenerationError(
+                    "Model provider generate_response() must return ModelResponse"
+                )
             messages.append(Message(
                 role="assistant",
                 content=response.content,
