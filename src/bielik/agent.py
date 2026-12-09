@@ -161,7 +161,7 @@ class Agent:
                 raise AgentStateError(f"history[{index}] must be an object")
             role = item.get("role")
             message_content = item.get("content")
-            if role not in allowed_roles:
+            if not isinstance(role, str) or role not in allowed_roles:
                 raise AgentStateError(f"history[{index}] has an invalid role")
             if message_content is not None and not isinstance(message_content, str):
                 raise AgentStateError(f"history[{index}].content must be a string or null")
