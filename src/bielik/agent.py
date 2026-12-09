@@ -1,5 +1,7 @@
 """Conversational and tool-using interface for a local Bielik model."""
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -8,6 +10,10 @@ from .message import Message
 from .model import BielikModel
 from .response import ModelResponse
 from .tools import ToolExecutor
+
+
+class AgentStateError(ValueError):
+    """Saved agent state is invalid or cannot be read."""
 
 
 class ToolLoopLimitError(RuntimeError):
@@ -128,6 +134,101 @@ class Agent:
         raise ToolLoopLimitError(
             f"Agent reached the maximum of {max_iterations} model iterations"
         )
+
+    def export_state(self) -> dict:
+        """Return a JSON-serializable snapshot of the conversation."""
+        return {
+            "version": 1,
+            "system_prompt": self._system_prompt,
+            "history": [message.as_dict() for message in self._history],
+        }
+
+    def restore_state(self, state: dict) -> None:
+        """Restore a snapshot previously returned by export_state()."""
+        if not isinstance(state, dict) or state.get("version") != 1:
+            raise AgentStateError("Unsupported or invalid agent state version")
+        system_prompt = state.get("system_prompt")
+        if system_prompt is not None and not isinstance(system_prompt, str):
+            raise AgentStateError("system_prompt must be a string or null")
+        raw_history = state.get("history")
+        if not isinstance(raw_history, list):
+            raise AgentStateError("history must be a list")
+
+        restored = []
+        allowed_roles = {"system", "user", "assistant", "tool"}
+        for index, item in enumerate(raw_history):
+            if not isinstance(item, dict):
+                raise AgentStateError(f"history[{index}] must be an object")
+            role = item.get("role")
+            message_content = item.get("content")
+            if role not in allowed_roles:
+                raise AgentStateError(f"history[{index}] has an invalid role")
+            if message_content is not None and not isinstance(message_content, str):
+                raise AgentStateError(f"history[{index}].content must be a string or null")
+            optional_strings = {}
+            for key in ("name", "tool_call_id"):
+                value = item.get(key)
+                if value is not None and not isinstance(value, str):
+                    raise AgentStateError(f"history[{index}].{key} must be a string or null")
+                optional_strings[key] = value
+            calls = item.get("tool_calls")
+            if calls is not None and not isinstance(calls, list):
+                raise AgentStateError(f"history[{index}].tool_calls must be a list or null")
+            if calls is not None:
+                try:
+                    json.dumps(calls, ensure_ascii=False, allow_nan=False)
+                except (TypeError, ValueError) as error:
+                    raise AgentStateError(f"history[{index}].tool_calls must contain JSON data") from error
+            restored.append(Message(
+                role=role,
+                content=message_content,
+                name=optional_strings["name"],
+                tool_call_id=optional_strings["tool_call_id"],
+                tool_calls=calls,
+            ))
+
+        if system_prompt:
+            if not restored or restored[0].role != "system" or restored[0].content != system_prompt:
+                raise AgentStateError("The first history message must match system_prompt")
+        elif restored and restored[0].role == "system":
+            raise AgentStateError("history contains a system prompt but system_prompt is null")
+
+        self._system_prompt = system_prompt
+        self._history = restored
+
+    def save_state(self, path: str | Path) -> None:
+        """Atomically save the conversation snapshot as UTF-8 JSON."""
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(self.export_state(), ensure_ascii=False, indent=2, allow_nan=False)
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=destination.parent,
+                prefix=f".{destination.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary:
+                temporary.write(payload)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                temporary_path = Path(temporary.name)
+            os.replace(temporary_path, destination)
+        except OSError as error:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            raise AgentStateError(f"Could not save agent state to '{destination}': {error}") from error
+
+    def load_state(self, path: str | Path) -> None:
+        """Load a previously saved JSON conversation snapshot."""
+        source = Path(path)
+        try:
+            state = json.loads(source.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise AgentStateError(f"Could not read agent state from '{source}': {error}") from error
+        self.restore_state(state)
 
     def clear(self) -> None:
         """Clear conversation history while preserving the system prompt."""
