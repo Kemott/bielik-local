@@ -60,6 +60,59 @@ The `gpu` argument accepts:
 
 GPU acceleration depends on how `llama-cpp-python` was installed and built.
 
+## Model providers
+
+The `Agent` depends on a provider interface rather than directly on llama.cpp.
+The default remains the local Bielik model, so existing calls continue to work:
+
+```python
+from bielik import Agent
+
+agent = Agent(model_path="./models/bielik.gguf", gpu="auto")
+print(agent.ask("Hello"))
+```
+
+You can inject another provider without changing the agent or its tool registry.
+The built-in `APIModelProvider` speaks the OpenAI-compatible chat-completions
+protocol; it can connect to hosted APIs or a self-hosted inference server.
+`RemoteGPUProvider` is a semantic specialization for an OpenAI-compatible
+remote GPU endpoint.
+
+```python
+import os
+from bielik import Agent, APIModelProvider
+
+provider = APIModelProvider(
+    model="your-model",
+    base_url="https://api.example.com/v1",
+    api_key=os.environ["MODEL_API_KEY"],
+    timeout=60,
+)
+agent = Agent(
+    system_prompt="Answer in Polish.",
+    provider=provider,
+)
+print(agent.ask("Explain tool calling."))
+```
+
+For a local OpenAI-compatible server, the API key can be omitted:
+
+```python
+from bielik import Agent, RemoteGPUProvider
+
+provider = RemoteGPUProvider(
+    model="bielik",
+    base_url="http://127.0.0.1:8000/v1",
+)
+agent = Agent(provider=provider)
+```
+
+The HTTP provider uses only the Python standard library. The remote server must
+implement the OpenAI chat-completions message and function-tool format. Keep
+credentials in environment variables or a secret manager, never in source code.
+Provider endpoints are trusted configuration; do not allow an untrusted model
+to choose or modify the endpoint.
+
 ## Conversation
 
 Each `Agent` instance retains its conversation history. Use `clear()` to
