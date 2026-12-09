@@ -1,5 +1,6 @@
 """Conversational and tool-using interface for a local Bielik model."""
 import json
+import math
 import os
 import tempfile
 import time
@@ -102,6 +103,7 @@ class Agent:
         if max_duration_seconds is not None and (
             isinstance(max_duration_seconds, bool)
             or not isinstance(max_duration_seconds, (int, float))
+            or not math.isfinite(max_duration_seconds)
             or max_duration_seconds <= 0
         ):
             raise ValueError("max_duration_seconds must be a positive number or None")
