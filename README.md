@@ -218,6 +218,9 @@ answer = agent.ask_with_tools(
     executor,
     max_iterations=5,
     max_tool_calls=10,
+    max_duration_seconds=120,
+    max_tool_result_bytes=1_000_000,
+    checkpoint_callback=lambda state: agent.save_state("./state/assistant.json"),
 )
 print(answer)
 ```
@@ -246,6 +249,20 @@ and validated arguments. If no callback is supplied, approval-required tools
 are denied. The loop stops at its configured iteration limit and raises
 `ToolLoopLimitError`; individual tool failures are returned to the model as
 structured error results.
+
+Each tool loop also accepts execution budgets:
+
+- `max_iterations`: maximum model turns in one tool-using request.
+- `max_tool_calls`: maximum approved tool executions.
+- `max_duration_seconds`: wall-clock budget checked between model/tool operations.
+- `max_tool_result_bytes`: maximum combined serialized tool-result data passed
+  back into the conversation.
+
+The optional `checkpoint_callback` receives a JSON-serializable conversation
+snapshot after each model response and tool result. Persisting these snapshots
+reduces lost progress after an interruption. Tool side effects should still be
+idempotent: a process can fail after an external action succeeds but before its
+result checkpoint is durably written.
 
 ### Saving and restoring a conversation
 
