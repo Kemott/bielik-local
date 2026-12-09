@@ -18,7 +18,7 @@ from typing import Any
 
 from ..exceptions import BielikError
 from .registry import ToolRegistry
-from .schema import validate_arguments
+from .schema import validate_arguments, validate_schema_definition
 
 
 class ToolExecutionError(BielikError, RuntimeError):
@@ -63,6 +63,7 @@ class ScriptTool:
             raise ValueError("Every required script argument must be declared in properties")
         if self.parameters.get("additionalProperties", False) is not False:
             raise ValueError("Script tool schemas must set additionalProperties to false")
+        validate_schema_definition(self.parameters)
         if not isinstance(self.description, str):
             raise TypeError("Script tool description must be a string")
         if not isinstance(self.requires_approval, bool):
