@@ -3,9 +3,10 @@
 A small Python library for running local Bielik GGUF language models through
 [`llama-cpp-python`](https://github.com/abetlen/llama-cpp-python).
 
-> **Current status:** version 0.1.0. The public API currently provides a
-> conversational `Agent.ask()` interface. Tool registration and autonomous
-> tool execution are planned, but are not implemented yet.
+> **Current status:** version 0.1.0. The library provides a conversational
+> `Agent.ask()` interface, typed tool definitions, a tool registry and an
+> executor for in-process functions and explicitly registered Python scripts.
+> Model-driven tool calling and the autonomous agent loop are not implemented yet.
 
 ## Requirements
 
@@ -68,9 +69,82 @@ start a new conversation while preserving the system prompt:
 agent.clear()
 ```
 
+## Tools
+
+Define tools with the decorator or register ordinary typed Python functions.
+Parameters need supported type annotations so the library can generate a JSON
+Schema definition and validate arguments before invocation.
+
+```python
+from bielik.tools import ToolRegistry, ToolExecutor, tool
+
+@tool
+def add(left: int, right: int = 0) -> int:
+    """Add two numbers."""
+    return left + right
+
+executor = ToolExecutor(ToolRegistry([add]))
+print(executor.definitions())
+print(executor.execute("add", {"left": 2, "right": 3}))
+```
+
+Supported annotations include strings, integers, numbers, booleans, null,
+lists, string-keyed dictionaries, unions/optional values and `Literal` choices.
+Unknown or incorrectly typed arguments are rejected before the function runs.
+
+### Python scripts in child processes
+
+A script tool must be explicitly registered by trusted application code. It
+receives one JSON object on standard input and must write exactly one JSON value
+to standard output. Diagnostic output belongs on standard error.
+
+```python
+from pathlib import Path
+from bielik.tools import ToolExecutor
+
+executor = ToolExecutor(
+    scripts_root=Path("./trusted_tools"),
+    timeout=15,
+)
+
+executor.register_script(
+    "calculate",
+    "calculate.py",
+    description="Calculate a value in a child process.",
+    parameters={
+        "type": "object",
+        "properties": {"value": {"type": "integer"}},
+        "required": ["value"],
+        "additionalProperties": False,
+    },
+)
+
+result = executor.execute("calculate", {"value": 21})
+```
+
+Example `trusted_tools/calculate.py`:
+
+```python
+import json
+import sys
+
+arguments = json.load(sys.stdin)
+json.dump({"result": arguments["value"] * 2}, sys.stdout)
+```
+
+Script paths must resolve inside `scripts_root`. The executor does not invoke
+a shell, starts Python in isolated mode, passes a restricted environment, checks
+the exit code, validates JSON input and output, and enforces a timeout.
+
+**Security note:** a child process is not a complete security sandbox. A
+registered script still runs with the operating-system permissions of the
+parent application. Register only trusted scripts; use OS-level sandboxing and
+resource limits before executing untrusted code. The current output-size check
+is applied after the subprocess has completed, so it is not a hard memory limit.
+
 ## Development
 
-Clone the repository and install it in editable mode with its dependencies:
+Clone the repository and install it in editable mode:
 
 ```bash
 git clone https://github.com/Kemott/bielik-local.git
@@ -78,50 +152,17 @@ cd bielik-local
 python -m pip install -e .
 ```
 
-Run the current test suite:
+Run the test suite:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Tools
-
-Tools can be defined explicitly or with the decorator. Every parameter must have
-a supported type annotation so the library can generate a JSON Schema definition
-and validate arguments before invocation.
-
-```python
-from bielik.tools import ToolRegistry, tool
-
-@tool
-def add(left: int, right: int = 0) -> int:
-    """Add two numbers."""
-    return left + right
-
-registry = ToolRegistry([add])
-print(registry.definitions())
-print(registry.invoke("add", {"left": 2, "right": 3}))
-```
-
-You can also register an ordinary function:
-
-```python
-def get_status(service: str) -> str:
-    """Return a service status."""
-    return f"{service}: operational"
-
-registry.register(get_status)
-```
-
-The current tool layer supports strings, integers, numbers, booleans, null,
-lists, string-keyed dictionaries, unions/optional values and Literal choices.
-Unknown or incorrectly typed arguments are rejected before the function runs.
-
 ## Roadmap
 
-- Tool execution in isolated child processes
 - Structured model responses and tool-call messages
-- A bounded agent loop with execution limits and approval hooks
+- A bounded agent loop with iteration limits, approval hooks and execution budgets
+- Persistent execution state and resumable agent work
 
 The existing `Agent.ask()` API remains unchanged and backward-compatible.
 
