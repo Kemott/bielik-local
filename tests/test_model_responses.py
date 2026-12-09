@@ -45,6 +45,30 @@ class ModelResponseTests(unittest.TestCase):
                 }}]
             })
 
+    def test_rejects_non_object_message_and_duplicate_tool_ids(self):
+        with self.assertRaises(ValueError):
+            ModelResponse.from_chat_completion({"choices": [{"message": []}]})
+        call = {
+            "id": "same",
+            "function": {"name": "lookup", "arguments": "{}"},
+        }
+        with self.assertRaises(ValueError):
+            ModelResponse.from_chat_completion({
+                "choices": [{"message": {"content": None, "tool_calls": [call, call]}}]
+            })
+
+    def test_rejects_non_standard_json_numbers(self):
+        with self.assertRaises(ValueError):
+            ModelResponse.from_chat_completion({
+                "choices": [{"message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "function": {"name": "number", "arguments": '{"value": NaN}'},
+                    }],
+                }}]
+            })
+
     def test_rejects_response_without_content_or_calls(self):
         with self.assertRaises(ValueError):
             ModelResponse.from_chat_completion({
