@@ -1,0 +1,84 @@
+"""Tests for the bounded agent tool-use loop."""
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from bielik.agent import Agent, ToolLoopLimitError
+from bielik.message import Message
+from bielik.response import ModelResponse, ToolCall
+from bielik.tools import ToolExecutor, ToolRegistry, tool
+
+
+class AgentToolLoopTests(unittest.TestCase):
+    def make_agent(self, responses):
+        agent = Agent.__new__(Agent)
+        agent._history = []
+        agent._system_prompt = None
+        agent._model = Mock()
+        agent._model.generate_response.side_effect = responses
+        return agent
+
+    def test_executes_tool_then_returns_final_answer(self):
+        @tool
+        def add(left: int, right: int) -> int:
+            return left + right
+        executor = ToolExecutor(ToolRegistry([add]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "add", {"left": 2, "right": 3}),)),
+            ModelResponse("The result is 5."),
+        ])
+
+        answer = agent.ask_with_tools("Add 2 and 3", executor)
+
+        self.assertEqual(answer, "The result is 5.")
+        self.assertEqual(agent._history[-1], Message(role="assistant", content="The result is 5."))
+        second_messages = agent._model.generate_response.call_args_list[1].args[0]
+        self.assertEqual(second_messages[-1].role, "tool")
+        self.assertEqual(second_messages[-1].tool_call_id, "call_1")
+
+    def test_requires_explicit_approval_for_marked_tool(self):
+        @tool(requires_approval=True)
+        def erase(target: str) -> str:
+            return f"erased {target}"
+        executor = ToolExecutor(ToolRegistry([erase]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "erase", {"target": "data"}),)),
+            ModelResponse("I did not perform the operation."),
+        ])
+
+        answer = agent.ask_with_tools("Erase data", executor)
+
+        self.assertEqual(answer, "I did not perform the operation.")
+        self.assertIn("approval_required", agent._history[-2].content)
+
+    def test_approval_callback_can_authorize_tool(self):
+        @tool(requires_approval=True)
+        def change(value: str) -> str:
+            return value.upper()
+        executor = ToolExecutor(ToolRegistry([change]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "change", {"value": "ok"}),)),
+            ModelResponse("Done."),
+        ])
+
+        answer = agent.ask_with_tools("Change it", executor, approval_callback=lambda name, args: True)
+
+        self.assertEqual(answer, "Done.")
+        self.assertIn('"result": "OK"', agent._history[-2].content)
+
+    def test_enforces_model_iteration_limit(self):
+        @tool
+        def ping() -> str:
+            return "pong"
+        executor = ToolExecutor(ToolRegistry([ping]))
+        response = ModelResponse(None, (ToolCall("call_1", "ping", {}),))
+        agent = self.make_agent([response, response])
+
+        with self.assertRaises(ToolLoopLimitError):
+            agent.ask_with_tools("Keep working", executor, max_iterations=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
