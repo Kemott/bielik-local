@@ -70,6 +70,34 @@ class ToolExecutorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 executor.execute("echo", {"unknown": "x"})
 
+    def test_per_script_output_budget_overrides_executor_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "small.py"
+            script.write_text("print('x' * 100)", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root, max_output_bytes=1000)
+            executor.register_script(
+                "small", script,
+                parameters={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                max_output_bytes=20,
+            )
+            with self.assertRaises(ToolProcessError):
+                executor.execute("small")
+
+    def test_per_script_timeout_overrides_executor_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "wait.py"
+            script.write_text("import time\ntime.sleep(1)\nprint('{}')", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root, timeout=5)
+            executor.register_script(
+                "wait", script,
+                parameters={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                timeout=0.1,
+            )
+            with self.assertRaises(ToolTimeoutError):
+                executor.execute("wait")
+
     def test_script_tools_require_approval_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
