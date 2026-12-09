@@ -7,11 +7,12 @@ from typing import Any, Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ..exceptions import BielikError
 from ..message import Message
 from ..response import ModelResponse
 
 
-class ProviderError(RuntimeError):
+class ProviderError(BielikError, RuntimeError):
     """A remote model provider could not complete a request."""
 
 
