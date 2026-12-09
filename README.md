@@ -6,7 +6,7 @@ A small Python library for running local Bielik GGUF language models through
 > **Current status:** version 0.1.0. The library provides a conversational
 > `Agent.ask()` interface, typed tool definitions, a tool registry and an
 > executor for in-process functions and explicitly registered Python scripts.
-> Model-driven tool calling and the autonomous agent loop are not implemented yet.
+> The agent can request registered tools through structured function calls and execute them in a bounded loop.
 
 ## Requirements
 
@@ -141,6 +141,55 @@ registered script still runs with the operating-system permissions of the
 parent application. Register only trusted scripts; use OS-level sandboxing and
 resource limits before executing untrusted code. The current output-size check
 is applied after the subprocess has completed, so it is not a hard memory limit.
+
+
+### Model-driven tool execution
+
+The agent can use the registered tools in a bounded loop. The model chooses
+which registered function to call; the application remains responsible for
+which tools are registered and which operations require approval.
+
+```python
+from bielik import Agent, ToolExecutor, ToolRegistry, tool
+
+@tool
+def lookup_order(order_id: str) -> str:
+    """Look up an order by its identifier."""
+    return f"Order {order_id}: in progress"
+
+executor = ToolExecutor(ToolRegistry([lookup_order]))
+agent = Agent(system_prompt="Use available tools when they help answer the user.")
+
+answer = agent.ask_with_tools(
+    "Check order A-123.",
+    executor,
+    max_iterations=5,
+    max_tool_calls=10,
+)
+print(answer)
+```
+
+Mark an operation as requiring approval:
+
+```python
+@tool(requires_approval=True)
+def cancel_order(order_id: str) -> str:
+    """Cancel an order."""
+    return f"Cancelled {order_id}"
+
+# The agent will not execute this tool unless the callback explicitly approves it.
+answer = agent.ask_with_tools(
+    "Cancel order A-123.",
+    executor,
+    approval_callback=lambda name, arguments: False,
+)
+```
+
+Script tools require approval by default. The callback receives the tool name
+and validated arguments. If no callback is supplied, approval-required tools
+are denied. The loop stops at its configured iteration limit and raises
+`ToolLoopLimitError`; individual tool failures are returned to the model as
+structured error results.
 
 ## Development
 
