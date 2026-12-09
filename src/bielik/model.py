@@ -144,3 +144,9 @@ class BielikModel:
                 "llama.cpp returned tool calls when a text response was expected"
             )
         return response.content
+
+    def close(self) -> None:
+        """Release backend resources when the llama.cpp binding exposes close()."""
+        close = getattr(self._model, "close", None)
+        if callable(close):
+            close()
