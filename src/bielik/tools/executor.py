@@ -37,6 +37,7 @@ class ScriptTool:
     script_path: Path
     parameters: dict[str, Any]
     description: str = ""
+    requires_approval: bool = True
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.name):
@@ -86,6 +87,7 @@ class ToolExecutor:
         *,
         parameters: dict[str, Any],
         description: str = "",
+        requires_approval: bool = True,
     ) -> ScriptTool:
         if name in self.registry.names() or name in self._scripts:
             raise ValueError(f"A tool named '{name}' is already registered")
@@ -101,7 +103,7 @@ class ToolExecutor:
             raise ValueError("Script tools must point to a .py file")
         if not resolved.is_file():
             raise FileNotFoundError(f"Script file does not exist: {resolved}")
-        item = ScriptTool(name, resolved, parameters, description)
+        item = ScriptTool(name, resolved, parameters, description, requires_approval)
         self._scripts[name] = item
         return item
 
@@ -110,6 +112,14 @@ class ToolExecutor:
             return self._scripts.pop(name)
         except KeyError as error:
             raise KeyError(f"No script tool named '{name}' is registered") from error
+
+    def requires_approval(self, name: str) -> bool:
+        """Return whether executing a registered tool requires explicit approval."""
+        if name in self.registry.names():
+            return self.registry.get(name).requires_approval
+        if name in self._scripts:
+            return self._scripts[name].requires_approval
+        raise KeyError(f"No tool named '{name}' is registered")
 
     def definitions(self) -> list[dict[str, Any]]:
         return self.registry.definitions() + [item.definition for item in self._scripts.values()]
