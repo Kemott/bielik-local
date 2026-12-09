@@ -102,6 +102,43 @@ class AgentToolLoopTests(unittest.TestCase):
         )
         self.assertEqual(seen, [])
 
+    def test_checkpoint_callback_receives_incremental_history(self):
+        @tool
+        def ping() -> str:
+            return "pong"
+        executor = ToolExecutor(ToolRegistry([ping]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "ping", {}),)),
+            ModelResponse("Finished."),
+        ])
+        checkpoints = []
+        agent.ask_with_tools("Ping", executor, checkpoint_callback=checkpoints.append)
+        self.assertGreaterEqual(len(checkpoints), 3)
+        self.assertEqual(checkpoints[-1]["history"][-1]["content"], "Finished.")
+        self.assertEqual(agent._history[-1].content, "Finished.")
+
+    def test_enforces_execution_time_budget(self):
+        @tool
+        def ping() -> str:
+            return "pong"
+        executor = ToolExecutor(ToolRegistry([ping]))
+        agent = self.make_agent([])
+        with self.assertRaises(ToolLoopLimitError):
+            agent.ask_with_tools("Ping", executor, max_duration_seconds=0.0000001)
+        agent._provider.generate_response.assert_not_called()
+
+    def test_enforces_total_tool_result_budget(self):
+        @tool
+        def large() -> str:
+            return "x" * 1000
+        executor = ToolExecutor(ToolRegistry([large]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "large", {}),)),
+            ModelResponse("The result was too large."),
+        ])
+        agent.ask_with_tools("Run", executor, max_tool_result_bytes=128)
+        self.assertIn("tool_result_budget_exceeded", agent._history[-2].content)
+
     def test_enforces_model_iteration_limit(self):
         @tool
         def ping() -> str:
