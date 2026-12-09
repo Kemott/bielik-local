@@ -84,15 +84,46 @@ Run the current test suite:
 python -m unittest discover -s tests -v
 ```
 
+## Tools
+
+Tools can be defined explicitly or with the decorator. Every parameter must have
+a supported type annotation so the library can generate a JSON Schema definition
+and validate arguments before invocation.
+
+```python
+from bielik.tools import ToolRegistry, tool
+
+@tool
+def add(left: int, right: int = 0) -> int:
+    """Add two numbers."""
+    return left + right
+
+registry = ToolRegistry([add])
+print(registry.definitions())
+print(registry.invoke("add", {"left": 2, "right": 3}))
+```
+
+You can also register an ordinary function:
+
+```python
+def get_status(service: str) -> str:
+    """Return a service status."""
+    return f"{service}: operational"
+
+registry.register(get_status)
+```
+
+The current tool layer supports strings, integers, numbers, booleans, null,
+lists, string-keyed dictionaries, unions/optional values and Literal choices.
+Unknown or incorrectly typed arguments are rejected before the function runs.
+
 ## Roadmap
 
-- Tool definitions and argument schemas
-- Tool registry and controlled execution
 - Tool execution in isolated child processes
 - Structured model responses and tool-call messages
 - A bounded agent loop with execution limits and approval hooks
 
-The existing `Agent.ask()` API is intended to remain backward-compatible.
+The existing `Agent.ask()` API remains unchanged and backward-compatible.
 
 ## License
 
