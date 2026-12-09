@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -74,6 +75,9 @@ class Agent:
         max_iterations: int = 5,
         max_tool_calls: int = 10,
         approval_callback: Callable[[str, dict], bool] | None = None,
+        max_duration_seconds: float | None = None,
+        max_tool_result_bytes: int = 1_000_000,
+        checkpoint_callback: Callable[[dict], None] | None = None,
     ) -> str:
         """Ask the model and execute its registered tool calls within strict limits.
 
@@ -90,24 +94,56 @@ class Agent:
         if not isinstance(max_tool_calls, int) or isinstance(max_tool_calls, bool) or max_tool_calls < 1:
             raise ValueError("max_tool_calls must be a positive integer")
 
+        if max_duration_seconds is not None and (
+            isinstance(max_duration_seconds, bool)
+            or not isinstance(max_duration_seconds, (int, float))
+            or max_duration_seconds <= 0
+        ):
+            raise ValueError("max_duration_seconds must be a positive number or None")
+        if (
+            not isinstance(max_tool_result_bytes, int)
+            or isinstance(max_tool_result_bytes, bool)
+            or max_tool_result_bytes < 1
+        ):
+            raise ValueError("max_tool_result_bytes must be a positive integer")
+
+        started_at = time.monotonic()
         messages = [*self._history, Message(role="user", content=prompt)]
         definitions = executor.definitions()
         executed_calls = 0
+        total_result_bytes = 0
+
+        def checkpoint() -> None:
+            self._history = list(messages)
+            if checkpoint_callback is not None:
+                checkpoint_callback(self.export_state())
+
+        def time_budget_exceeded() -> bool:
+            return (
+                max_duration_seconds is not None
+                and time.monotonic() - started_at >= max_duration_seconds
+            )
 
         for _ in range(max_iterations):
+            if time_budget_exceeded():
+                checkpoint()
+                raise ToolLoopLimitError("Agent exceeded its execution time budget")
             response: ModelResponse = self._provider.generate_response(messages, definitions)
             messages.append(Message(
                 role="assistant",
                 content=response.content,
                 tool_calls=[call.as_dict() for call in response.tool_calls] if response.tool_calls else None,
             ))
+            checkpoint()
 
             if not response.tool_calls:
                 self._history = messages
                 return response.content or ""
 
             for call in response.tool_calls:
-                if executed_calls >= max_tool_calls:
+                if time_budget_exceeded():
+                    result = {"error": "execution_time_limit_reached", "message": "The agent execution time budget has been reached."}
+                elif executed_calls >= max_tool_calls:
                     result = {"error": "tool_call_limit_reached", "message": "The maximum number of tool calls has been reached."}
                 else:
                     try:
@@ -121,7 +157,6 @@ class Agent:
                             executed_calls += 1
                             value = executor.execute(call.name, validated_arguments)
                             result = {"ok": True, "result": value}
-                            # Ensure tool output can be represented in the model conversation.
                             json.dumps(result, ensure_ascii=False, allow_nan=False)
                     except Exception as error:
                         result = {"error": type(error).__name__, "message": str(error)}
@@ -133,12 +168,21 @@ class Agent:
                         "error": "invalid_tool_output",
                         "message": "The tool returned a value that is not JSON serializable.",
                     })
+                result_size = len(tool_content.encode("utf-8"))
+                if total_result_bytes + result_size > max_tool_result_bytes:
+                    tool_content = json.dumps({
+                        "error": "tool_result_budget_exceeded",
+                        "message": "The total tool result size budget has been reached.",
+                    })
+                    result_size = len(tool_content.encode("utf-8"))
+                total_result_bytes += result_size
                 messages.append(Message(
                     role="tool",
                     content=tool_content,
                     name=call.name,
                     tool_call_id=call.id,
                 ))
+                checkpoint()
 
         self._history = messages
         raise ToolLoopLimitError(
