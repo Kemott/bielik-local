@@ -111,9 +111,9 @@ class Agent:
         if (
             not isinstance(max_tool_result_bytes, int)
             or isinstance(max_tool_result_bytes, bool)
-            or max_tool_result_bytes < 1
+            or max_tool_result_bytes < 64
         ):
-            raise ValueError("max_tool_result_bytes must be a positive integer")
+            raise ValueError("max_tool_result_bytes must be an integer of at least 64 bytes")
 
         started_at = time.monotonic()
         messages = [*self._history, Message(role="user", content=prompt)]
@@ -178,11 +178,17 @@ class Agent:
                         "message": "The tool returned a value that is not JSON serializable.",
                     })
                 result_size = len(tool_content.encode("utf-8"))
-                if total_result_bytes + result_size > max_tool_result_bytes:
-                    tool_content = json.dumps({
-                        "error": "tool_result_budget_exceeded",
-                        "message": "The total tool result size budget has been reached.",
-                    })
+                remaining_result_bytes = max_tool_result_bytes - total_result_bytes
+                if result_size > remaining_result_bytes:
+                    budget_error = json.dumps(
+                        {"error": "tool_result_budget_exceeded"},
+                        separators=(",", ":"),
+                    )
+                    tool_content = (
+                        budget_error
+                        if len(budget_error.encode("utf-8")) <= remaining_result_bytes
+                        else ""
+                    )
                     result_size = len(tool_content.encode("utf-8"))
                 total_result_bytes += result_size
                 messages.append(Message(
