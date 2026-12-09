@@ -35,6 +35,7 @@ class APIModelProvider:
         api_key: str | None = None,
         timeout: float = 60.0,
         headers: Mapping[str, str] | None = None,
+        max_response_bytes: int = 10_000_000,
     ) -> None:
         if not isinstance(model, str) or not model.strip():
             raise ValueError("model must be a non-empty string")
@@ -50,9 +51,16 @@ class APIModelProvider:
         self.model = model
         normalized = base_url.rstrip("/")
         self.endpoint = normalized if normalized.endswith("/chat/completions") else normalized + "/chat/completions"
+        if (
+            not isinstance(max_response_bytes, int)
+            or isinstance(max_response_bytes, bool)
+            or max_response_bytes <= 0
+        ):
+            raise ValueError("max_response_bytes must be a positive integer")
         self.api_key = api_key
         self.timeout = float(timeout)
         self.headers = dict(headers or {})
+        self.max_response_bytes = max_response_bytes
 
     def generate_response(
         self,
@@ -84,7 +92,11 @@ class APIModelProvider:
         )
         try:
             with urlopen(request, timeout=self.timeout) as response:
-                raw = response.read()
+                raw = response.read(self.max_response_bytes + 1)
+            if len(raw) > self.max_response_bytes:
+                raise ProviderError(
+                    f"Model endpoint response exceeded the {self.max_response_bytes}-byte limit"
+                )
         except HTTPError as error:
             detail = error.read(2000).decode("utf-8", errors="replace")
             raise ProviderError(
