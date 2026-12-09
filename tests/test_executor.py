@@ -122,6 +122,23 @@ class ToolExecutorTests(unittest.TestCase):
                     parameters={"type": "object", "properties": {}, "required": ["missing"], "additionalProperties": False},
                 )
 
+    def test_rejects_unsupported_nested_schema_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "noop.py"
+            script.write_text("print('{}')", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root)
+            with self.assertRaises(TypeError):
+                executor.register_script(
+                    "noop", script,
+                    parameters={
+                        "type": "object",
+                        "properties": {"value": {"type": "made_up_type"}},
+                        "required": ["value"],
+                        "additionalProperties": False,
+                    },
+                )
+
     def test_script_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
