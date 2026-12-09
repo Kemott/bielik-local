@@ -37,7 +37,7 @@ class AgentTests(unittest.TestCase):
             )
 
     def test_clear_preserves_system_prompt(self) -> None:
-        with patch("bielik.agent.BielikModel"):
+        with patch("bielik.agent.BielikLocalProvider"):
             agent = Agent(system_prompt="Odpowiadaj krótko.")
             agent._history.append(Message(role="user", content="Pytanie"))
 
