@@ -1,0 +1,168 @@
+"""Execution backends for registered in-process tools and trusted Python scripts.
+
+Script tools are explicitly registered by the application. They are never selected
+by arbitrary path or command text supplied by a model.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .registry import ToolRegistry
+from .schema import validate_arguments
+
+
+class ToolExecutionError(RuntimeError):
+    """A tool failed while being executed."""
+
+
+class ToolTimeoutError(ToolExecutionError):
+    """A tool exceeded its execution timeout."""
+
+
+class ToolProcessError(ToolExecutionError):
+    """A child process exited unsuccessfully or returned invalid output."""
+
+
+@dataclass(frozen=True)
+class ScriptTool:
+    """A trusted Python script exposed through a JSON stdin/stdout contract."""
+    name: str
+    script_path: Path
+    parameters: dict[str, Any]
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.name):
+            raise ValueError("Script tool name must contain only letters, numbers, underscores or hyphens (max 64 characters)")
+        if not isinstance(self.parameters, dict) or self.parameters.get("type") != "object":
+            raise TypeError("Script tool parameters must be an object JSON Schema")
+        if not isinstance(self.parameters.get("properties", {}), dict):
+            raise TypeError("Script tool schema properties must be a dictionary")
+        if not isinstance(self.parameters.get("required", []), list):
+            raise TypeError("Script tool schema required must be a list")
+        if self.parameters.get("additionalProperties", False) is not False:
+            raise ValueError("Script tool schemas must set additionalProperties to false")
+
+    @property
+    def definition(self) -> dict[str, Any]:
+        return {"name": self.name, "description": self.description, "parameters": self.parameters}
+
+
+class ToolExecutor:
+    """Execute registered tools locally or as isolated child Python processes.
+
+    The process backend is a containment boundary, not a security sandbox.
+    Only scripts explicitly registered by trusted application code are eligible.
+    """
+    def __init__(
+        self,
+        registry: ToolRegistry | None = None,
+        *,
+        scripts_root: str | Path | None = None,
+        timeout: float = 30.0,
+        max_output_bytes: int = 1_000_000,
+    ) -> None:
+        if timeout <= 0:
+            raise ValueError("timeout must be greater than zero")
+        if max_output_bytes <= 0:
+            raise ValueError("max_output_bytes must be greater than zero")
+        self.registry = registry or ToolRegistry()
+        self.scripts_root = Path(scripts_root).resolve() if scripts_root is not None else None
+        self.timeout = float(timeout)
+        self.max_output_bytes = int(max_output_bytes)
+        self._scripts: dict[str, ScriptTool] = {}
+
+    def register_script(
+        self,
+        name: str,
+        script_path: str | Path,
+        *,
+        parameters: dict[str, Any],
+        description: str = "",
+    ) -> ScriptTool:
+        if name in self.registry.names() or name in self._scripts:
+            raise ValueError(f"A tool named '{name}' is already registered")
+        if self.scripts_root is None:
+            raise ValueError("scripts_root must be configured before registering script tools")
+        candidate = Path(script_path)
+        if not candidate.is_absolute():
+            candidate = self.scripts_root / candidate
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(self.scripts_root):
+            raise ValueError("Script path must remain inside scripts_root")
+        if resolved.suffix.lower() != ".py":
+            raise ValueError("Script tools must point to a .py file")
+        if not resolved.is_file():
+            raise FileNotFoundError(f"Script file does not exist: {resolved}")
+        item = ScriptTool(name, resolved, parameters, description)
+        self._scripts[name] = item
+        return item
+
+    def unregister_script(self, name: str) -> ScriptTool:
+        try:
+            return self._scripts.pop(name)
+        except KeyError as error:
+            raise KeyError(f"No script tool named '{name}' is registered") from error
+
+    def definitions(self) -> list[dict[str, Any]]:
+        return self.registry.definitions() + [item.definition for item in self._scripts.values()]
+
+    def names(self) -> tuple[str, ...]:
+        return self.registry.names() + tuple(self._scripts)
+
+    def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
+        values = arguments if arguments is not None else {}
+        if name in self.registry.names():
+            return self.registry.invoke(name, values)
+        script = self._scripts.get(name)
+        if script is None:
+            raise KeyError(f"No tool named '{name}' is registered")
+        validated = validate_arguments(script.parameters, values, tool_name=name)
+        try:
+            payload = json.dumps(validated, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise TypeError(f"Arguments for script tool '{name}' must be JSON serializable") from error
+
+        # Pass only a small, predictable environment to the child. No shell is used.
+        env = {"PYTHONIOENCODING": "utf-8"}
+        for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-I", str(script.script_path)],
+                input=payload,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                cwd=str(self.scripts_root),
+                env=env,
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ToolTimeoutError(f"Script tool '{name}' exceeded {self.timeout:g} seconds") from error
+        except OSError as error:
+            raise ToolProcessError(f"Could not start script tool '{name}': {error}") from error
+
+        stdout = completed.stdout or ""
+        stderr = completed.stderr or ""
+        if len(stdout.encode("utf-8")) > self.max_output_bytes:
+            raise ToolProcessError(f"Script tool '{name}' exceeded the {self.max_output_bytes}-byte stdout limit")
+        if completed.returncode != 0:
+            detail = stderr[-4000:].strip()
+            raise ToolProcessError(
+                f"Script tool '{name}' exited with code {completed.returncode}"
+                + (f": {detail}" if detail else "")
+            )
+        try:
+            return json.loads(stdout)
+        except json.JSONDecodeError as error:
+            raise ToolProcessError(f"Script tool '{name}' must write exactly one JSON value to stdout") from error
