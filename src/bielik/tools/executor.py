@@ -167,6 +167,12 @@ class ToolExecutor:
         self._scripts[name] = item
         return item
 
+    def _check_name_collisions(self) -> None:
+        duplicates = set(self.registry.names()).intersection(self._scripts)
+        if duplicates:
+            names = ", ".join(sorted(duplicates))
+            raise ValueError(f"Tool names are registered more than once: {names}")
+
     def unregister_script(self, name: str) -> ScriptTool:
         try:
             return self._scripts.pop(name)
@@ -175,6 +181,7 @@ class ToolExecutor:
 
     def requires_approval(self, name: str) -> bool:
         """Return whether executing a registered tool requires explicit approval."""
+        self._check_name_collisions()
         if name in self.registry.names():
             return self.registry.get(name).requires_approval
         if name in self._scripts:
@@ -182,13 +189,16 @@ class ToolExecutor:
         raise KeyError(f"No tool named '{name}' is registered")
 
     def definitions(self) -> list[dict[str, Any]]:
+        self._check_name_collisions()
         return self.registry.definitions() + [item.definition for item in self._scripts.values()]
 
     def names(self) -> tuple[str, ...]:
+        self._check_name_collisions()
         return self.registry.names() + tuple(self._scripts)
 
     def validate(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         """Validate arguments without executing the selected tool."""
+        self._check_name_collisions()
         values = arguments if arguments is not None else {}
         if name in self.registry.names():
             return self.registry.get(name).validate(values)
@@ -198,6 +208,7 @@ class ToolExecutor:
         return validate_arguments(script.parameters, values, tool_name=name)
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
+        self._check_name_collisions()
         values = arguments if arguments is not None else {}
         if name in self.registry.names():
             return self.registry.invoke(name, values)
