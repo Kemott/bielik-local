@@ -32,10 +32,14 @@ class ModelResponse:
 
     @classmethod
     def from_chat_completion(cls, result: dict[str, Any]) -> "ModelResponse":
-        try:
-            message = result["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError) as error:
-            raise ValueError("Invalid chat completion response structure") from error
+        if not isinstance(result, dict):
+            raise ValueError("Chat completion response must be an object")
+        choices = result.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ValueError("Chat completion response must contain at least one choice")
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise ValueError("Chat completion choice must contain a message object")
 
         content = message.get("content")
         if content is not None and not isinstance(content, str):
@@ -45,27 +49,43 @@ class ModelResponse:
         if not isinstance(raw_calls, list):
             raise ValueError("Assistant tool_calls must be a list")
         calls = []
+        seen_ids = set()
         for item in raw_calls:
-            try:
-                call_id = item["id"]
-                function = item["function"]
-                name = function["name"]
-                raw_arguments = function.get("arguments", "{}")
-            except (KeyError, TypeError) as error:
-                raise ValueError("Malformed tool call in model response") from error
+            if not isinstance(item, dict):
+                raise ValueError("Each tool call must be an object")
+            function = item.get("function")
+            if not isinstance(function, dict):
+                raise ValueError("Tool call function must be an object")
+            call_id = item.get("id")
+            name = function.get("name")
+            raw_arguments = function.get("arguments", "{}")
             if not isinstance(call_id, str) or not call_id:
                 raise ValueError("Tool call id must be a non-empty string")
+            if call_id in seen_ids:
+                raise ValueError(f"Duplicate tool call id: {call_id}")
+            seen_ids.add(call_id)
             if not isinstance(name, str) or not name:
                 raise ValueError("Tool call name must be a non-empty string")
             if isinstance(raw_arguments, str):
                 try:
-                    arguments = json.loads(raw_arguments)
-                except json.JSONDecodeError as error:
-                    raise ValueError(f"Tool call '{name}' returned invalid JSON arguments") from error
+                    arguments = json.loads(
+                        raw_arguments,
+                        parse_constant=lambda value: (_ for _ in ()).throw(
+                            ValueError(f"Invalid JSON constant: {value}")
+                        ),
+                    )
+                except (json.JSONDecodeError, ValueError) as error:
+                    raise ValueError(
+                        f"Tool call '{name}' returned invalid JSON arguments"
+                    ) from error
             else:
                 arguments = raw_arguments
             if not isinstance(arguments, dict):
                 raise ValueError(f"Tool call '{name}' arguments must be a JSON object")
+            try:
+                json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"Tool call '{name}' arguments must be valid JSON data") from error
             calls.append(ToolCall(call_id, name, arguments))
 
         if content is None and not calls:
