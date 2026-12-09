@@ -110,6 +110,22 @@ class ToolExecutorTests(unittest.TestCase):
             )
             self.assertTrue(executor.requires_approval("noop"))
 
+    def test_detects_duplicate_names_added_after_script_registration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "noop.py"
+            script.write_text("print('{}')", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root)
+            executor.register_script(
+                "duplicate", script,
+                parameters={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+            )
+            def duplicate() -> str:
+                return "function"
+            executor.registry.register(duplicate)
+            with self.assertRaises(ValueError):
+                executor.definitions()
+
     def test_rejects_malformed_script_schema(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
