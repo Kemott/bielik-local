@@ -8,17 +8,18 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from .config import DEFAULT_CONTEXT_SIZE
+from .exceptions import BielikError
 from .message import Message
 from .providers import BielikLocalProvider, ModelProvider
 from .response import ModelResponse
 from .tools import ToolExecutor
 
 
-class AgentStateError(ValueError):
+class AgentStateError(BielikError, ValueError):
     """Saved agent state is invalid or cannot be read."""
 
 
-class ToolLoopLimitError(RuntimeError):
+class ToolLoopLimitError(BielikError, RuntimeError):
     """The agent reached a configured tool-use loop limit."""
 
 
