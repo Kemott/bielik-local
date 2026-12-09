@@ -1,5 +1,5 @@
 """Local Bielik models powered by llama.cpp."""
-from .agent import Agent, ToolLoopLimitError
+from .agent import Agent, AgentStateError, ToolLoopLimitError
 from .response import ModelResponse, ToolCall
 from .tools import (
     ScriptTool,
@@ -14,6 +14,7 @@ from .tools import (
 
 __all__ = [
     "Agent",
+    "AgentStateError",
     "ModelResponse",
     "ToolCall",
     "ScriptTool",
