@@ -203,7 +203,10 @@ is applied after the subprocess has completed, so it is not a hard memory limit.
 
 The agent can use the registered tools in a bounded loop. The model chooses
 which registered function to call; the application remains responsible for
-which tools are registered and which operations require approval.
+which tools are registered and which operations require approval. In-process
+functions execute synchronously in the agent's process and are trusted code;
+they cannot be forcibly interrupted by the agent's wall-clock budget. Use
+script tools when a separate process and a per-script timeout are needed.
 
 ```python
 from bielik import Agent, ToolExecutor, ToolRegistry, tool
@@ -309,4 +312,5 @@ The existing `Agent.ask()` API remains unchanged and backward-compatible.
 
 ## License
 
-See the repository license information before redistributing this project.
+A license has not yet been selected for this repository. Do not assume that
+redistribution or reuse is permitted until the project owner adds a license.
