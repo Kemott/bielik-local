@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from bielik import Agent, APIModelProvider, BielikLocalProvider, RemoteGPUProvider
+from bielik import Agent, APIModelProvider, BielikLocalProvider, ProviderError, RemoteGPUProvider
 from bielik.message import Message
 from bielik.response import ToolCall
 
@@ -65,6 +65,20 @@ class APIModelProviderTests(unittest.TestCase):
             self.assertEqual(provider.generate([Message(role="user", content="Hi")]), "OK")
         self.assertEqual(open_url.call_args.args[0].full_url, provider.endpoint)
         self.assertEqual(open_url.call_args.args[0].get_header("X-client"), "bielik-local")
+
+    def test_limits_remote_response_size(self):
+        provider = APIModelProvider(
+            model="m",
+            base_url="https://models.example.test/v1",
+            max_response_bytes=10,
+        )
+        fake_response = Mock()
+        fake_response.__enter__ = Mock(return_value=fake_response)
+        fake_response.__exit__ = Mock(return_value=False)
+        fake_response.read.return_value = b"x" * 11
+        with patch("bielik.providers.remote.urlopen", return_value=fake_response):
+            with self.assertRaises(ProviderError):
+                provider.generate([Message(role="user", content="Hi")])
 
     def test_rejects_invalid_configuration(self):
         with self.assertRaises(ValueError):
