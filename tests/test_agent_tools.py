@@ -16,8 +16,8 @@ class AgentToolLoopTests(unittest.TestCase):
         agent = Agent.__new__(Agent)
         agent._history = []
         agent._system_prompt = None
-        agent._model = Mock()
-        agent._model.generate_response.side_effect = responses
+        agent._provider = Mock()
+        agent._provider.generate_response.side_effect = responses
         return agent
 
     def test_executes_tool_then_returns_final_answer(self):
@@ -34,7 +34,7 @@ class AgentToolLoopTests(unittest.TestCase):
 
         self.assertEqual(answer, "The result is 5.")
         self.assertEqual(agent._history[-1], Message(role="assistant", content="The result is 5."))
-        second_messages = agent._model.generate_response.call_args_list[1].args[0]
+        second_messages = agent._provider.generate_response.call_args_list[1].args[0]
         self.assertEqual(second_messages[-2].role, "tool")
         self.assertEqual(second_messages[-2].tool_call_id, "call_1")
 
