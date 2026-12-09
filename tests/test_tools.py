@@ -38,6 +38,25 @@ class ToolDefinitionTests(unittest.TestCase):
         def variadic(*args:str)->None: pass
         with self.assertRaises(TypeError): Tool(variadic)
 
+    def test_nested_objects_are_validated(self):
+        def configure(settings: dict[str, int], rows: list[dict[str, str]]) -> None:
+            pass
+        item = Tool(configure)
+        item.validate({"settings": {"limit": 5}, "rows": [{"name": "alpha"}]})
+        with self.assertRaises(TypeError):
+            item.validate({"settings": {"limit": "five"}, "rows": []})
+        with self.assertRaises(TypeError):
+            item.validate({"settings": {}, "rows": [{"name": 3}]})
+
+    def test_non_finite_numbers_are_rejected(self):
+        def configure(value: float) -> None:
+            pass
+        item = Tool(configure)
+        with self.assertRaises(TypeError):
+            item.validate({"value": float("nan")})
+        with self.assertRaises(TypeError):
+            item.validate({"value": float("inf")})
+
 class ToolRegistryTests(unittest.TestCase):
     def test_register_lookup_invoke_and_definitions(self):
         registry=ToolRegistry()
