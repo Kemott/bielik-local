@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -39,8 +40,13 @@ class APIModelProvider:
             raise ValueError("model must be a non-empty string")
         if not isinstance(base_url, str) or not base_url.startswith(("http://", "https://")):
             raise ValueError("base_url must be an HTTP(S) URL")
-        if timeout <= 0:
-            raise ValueError("timeout must be greater than zero")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be a finite number greater than zero")
         self.model = model
         normalized = base_url.rstrip("/")
         self.endpoint = normalized if normalized.endswith("/chat/completions") else normalized + "/chat/completions"
