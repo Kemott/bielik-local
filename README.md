@@ -289,6 +289,20 @@ agent.load_state("./state/assistant.json")
 Saving uses an atomic file replacement so an interrupted write is less likely
 to leave a partially written checkpoint. The state format is versioned.
 
+## Scope boundary
+
+This package is the execution engine for an individual agent. It provides
+model access, conversation state, tool registration/execution, approval hooks
+and bounded tool-use loops. It does not manage employee hierarchies, projects,
+task queues, organizational permissions, hiring or company-level budgets.
+Those responsibilities belong in a separate orchestration layer such as the
+planned `ai-organization` package.
+
+Conversation checkpoints preserve the agent's message history and tool-call
+metadata. They do not by themselves guarantee exactly-once execution of
+external side effects or resume a suspended operating-system process. The
+application/orchestration layer must own task state, idempotency and recovery.
+
 ## Development
 
 Clone the repository and install it in editable mode:
