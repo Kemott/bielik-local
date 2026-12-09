@@ -41,6 +41,9 @@ class ScriptTool:
     parameters: dict[str, Any]
     description: str = ""
     requires_approval: bool = True
+    timeout: float | None = None
+    max_input_bytes: int | None = None
+    max_output_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.name):
@@ -64,6 +67,21 @@ class ScriptTool:
             raise TypeError("Script tool description must be a string")
         if not isinstance(self.requires_approval, bool):
             raise TypeError("requires_approval must be a boolean")
+        if self.timeout is not None and (
+            isinstance(self.timeout, bool)
+            or not isinstance(self.timeout, (int, float))
+            or not math.isfinite(self.timeout)
+            or self.timeout <= 0
+        ):
+            raise ValueError("Script timeout must be a finite positive number")
+        for label, limit in (
+            ("max_input_bytes", self.max_input_bytes),
+            ("max_output_bytes", self.max_output_bytes),
+        ):
+            if limit is not None and (
+                not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0
+            ):
+                raise ValueError(f"{label} must be a positive integer")
         try:
             json.dumps(self.parameters, allow_nan=False)
         except (TypeError, ValueError) as error:
@@ -123,6 +141,9 @@ class ToolExecutor:
         parameters: dict[str, Any],
         description: str = "",
         requires_approval: bool = True,
+        timeout: float | None = None,
+        max_input_bytes: int | None = None,
+        max_output_bytes: int | None = None,
     ) -> ScriptTool:
         if name in self.registry.names() or name in self._scripts:
             raise ValueError(f"A tool named '{name}' is already registered")
@@ -138,7 +159,10 @@ class ToolExecutor:
             raise ValueError("Script tools must point to a .py file")
         if not resolved.is_file():
             raise FileNotFoundError(f"Script file does not exist: {resolved}")
-        item = ScriptTool(name, resolved, parameters, description, requires_approval)
+        item = ScriptTool(
+            name, resolved, parameters, description, requires_approval,
+            timeout, max_input_bytes, max_output_bytes,
+        )
         self._scripts[name] = item
         return item
 
@@ -185,9 +209,12 @@ class ToolExecutor:
         except (TypeError, ValueError) as error:
             raise TypeError(f"Arguments for script tool '{name}' must be JSON serializable") from error
 
-        if len(payload.encode("utf-8")) > self.max_input_bytes:
+        input_limit = script.max_input_bytes or self.max_input_bytes
+        output_limit = script.max_output_bytes or self.max_output_bytes
+        execution_timeout = script.timeout or self.timeout
+        if len(payload.encode("utf-8")) > input_limit:
             raise ToolProcessError(
-                f"Arguments for script tool '{name}' exceed the {self.max_input_bytes}-byte input limit"
+                f"Arguments for script tool '{name}' exceed the {input_limit}-byte input limit"
             )
 
         # Pass only a small, predictable environment to the child. No shell is used.
@@ -218,7 +245,7 @@ class ToolExecutor:
                 chunk = process.stdout.read(8192)
                 if not chunk:
                     break
-                remaining = self.max_output_bytes - len(stdout_data)
+                remaining = output_limit - len(stdout_data)
                 if remaining > 0:
                     stdout_data.extend(chunk[:remaining])
                 if len(chunk) > remaining:
@@ -254,7 +281,7 @@ class ToolExecutor:
         writer.start()
 
         try:
-            return_code = process.wait(timeout=self.timeout)
+            return_code = process.wait(timeout=execution_timeout)
         except subprocess.TimeoutExpired as error:
             process.kill()
             process.wait()
@@ -262,7 +289,7 @@ class ToolExecutor:
             for thread in readers:
                 thread.join(timeout=1)
             raise ToolTimeoutError(
-                f"Script tool '{name}' exceeded {self.timeout:g} seconds"
+                f"Script tool '{name}' exceeded {execution_timeout:g} seconds"
             ) from error
 
         writer.join(timeout=1)
@@ -274,7 +301,7 @@ class ToolExecutor:
             )
         if stdout_exceeded.is_set():
             raise ToolProcessError(
-                f"Script tool '{name}' exceeded the {self.max_output_bytes}-byte stdout limit"
+                f"Script tool '{name}' exceeded the {output_limit}-byte stdout limit"
             )
 
         stderr = stderr_tail.decode("utf-8", errors="replace").strip()
