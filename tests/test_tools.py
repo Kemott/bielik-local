@@ -33,7 +33,8 @@ class ToolDefinitionTests(unittest.TestCase):
         with self.assertRaises(ValueError): item.invoke({"name":"Ada","extra":True})
         with self.assertRaises(TypeError): item.invoke({"name":42})
     def test_untyped_and_variadic_parameters_rejected(self):
-        with self.assertRaises(TypeError): Tool(lambda value:value)
+        def untyped(value): return value
+        with self.assertRaises(TypeError): Tool(untyped)
         def variadic(*args:str)->None: pass
         with self.assertRaises(TypeError): Tool(variadic)
 
