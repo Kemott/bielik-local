@@ -85,6 +85,18 @@ class AgentToolLoopTests(unittest.TestCase):
         )
         self.assertEqual(seen, [("change", {"value": 7})])
 
+    def test_approval_requires_boolean_true(self):
+        @tool(requires_approval=True)
+        def change(value: str) -> str:
+            return value
+        executor = ToolExecutor(ToolRegistry([change]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "change", {"value": "ok"}),)),
+            ModelResponse("Not approved."),
+        ])
+        agent.ask_with_tools("Change", executor, approval_callback=lambda name, args: 1)
+        self.assertIn("approval_required", agent._history[-2].content)
+
     def test_invalid_arguments_are_not_sent_to_approval_callback(self):
         @tool(requires_approval=True)
         def change(value: int) -> str:
