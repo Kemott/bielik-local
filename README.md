@@ -107,16 +107,18 @@ provider = RemoteGPUProvider(
 agent = Agent(provider=provider)
 ```
 
-The HTTP provider uses only the Python standard library. The remote server must
-implement the OpenAI chat-completions message and function-tool format. Keep
-credentials in environment variables or a secret manager, never in source code.
-Provider endpoints are trusted configuration; do not allow an untrusted model
-to choose or modify the endpoint.
+The HTTP provider uses only the Python standard library and limits response
+bodies to 10 MB by default (`max_response_bytes` is configurable). The remote
+server must implement the OpenAI chat-completions message and function-tool
+format. Keep credentials in environment variables or a secret manager, never
+in source code. Provider endpoints are trusted configuration; do not allow an
+untrusted model to choose or modify the endpoint.
 
 ## Conversation
 
 Each `Agent` instance retains its conversation history. Use `clear()` to
-start a new conversation while preserving the system prompt:
+start a new conversation while preserving the system prompt. Use `close()`
+or a context manager to release provider resources when finished:
 
 ```python
 agent.clear()
