@@ -51,7 +51,7 @@ class AgentToolLoopTests(unittest.TestCase):
         answer = agent.ask_with_tools("Erase data", executor)
 
         self.assertEqual(answer, "I did not perform the operation.")
-        self.assertIn("approval_required", agent._history[-2].content)
+        self.assertIn("approval_required", agent._history[-1].content)
 
     def test_approval_callback_can_authorize_tool(self):
         @tool(requires_approval=True)
