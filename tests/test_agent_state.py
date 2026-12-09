@@ -60,6 +60,23 @@ class AgentStateTests(unittest.TestCase):
                 "history": [],
             })
 
+    def test_rejects_tool_calls_on_user_messages(self):
+        agent = self.make_agent()
+        with self.assertRaises(AgentStateError):
+            agent.restore_state({
+                "version": 1,
+                "system_prompt": None,
+                "history": [{
+                    "role": "user",
+                    "content": "Hi",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{}"},
+                    }],
+                }],
+            })
+
     def test_rejects_invalid_message_role(self):
         agent = self.make_agent()
         with self.assertRaises(AgentStateError):
