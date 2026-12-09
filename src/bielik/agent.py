@@ -40,11 +40,16 @@ class Agent:
             raise ValueError(
                 "Pass either provider or local model configuration, not both"
             )
-        self._provider: ModelProvider = provider or BielikLocalProvider(
+        selected_provider = provider if provider is not None else BielikLocalProvider(
             model_path=model_path,
             gpu=gpu,
             context_size=context_size,
         )
+        if not callable(getattr(selected_provider, "generate", None)) or not callable(
+            getattr(selected_provider, "generate_response", None)
+        ):
+            raise TypeError("provider must implement generate() and generate_response()")
+        self._provider: ModelProvider = selected_provider
         self._system_prompt = system_prompt
         self._history: list[Message] = []
         if system_prompt:
@@ -150,7 +155,7 @@ class Agent:
                         validated_arguments = executor.validate(call.name, call.arguments)
                         if executor.requires_approval(call.name) and (
                             approval_callback is None
-                            or not approval_callback(call.name, validated_arguments)
+                            or approval_callback(call.name, validated_arguments) is not True
                         ):
                             result = {"error": "approval_required", "message": "Execution was not approved."}
                         else:
