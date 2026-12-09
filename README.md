@@ -1,7 +1,7 @@
 # bielik-local
 
-A small Python library for running local Bielik GGUF language models through
-[`llama-cpp-python`](https://github.com/abetlen/llama-cpp-python).
+A Python library for model-agnostic agents, structured tool execution and local
+Bielik GGUF inference through [`llama-cpp-python`](https://github.com/abetlen/llama-cpp-python).
 
 > **Current status:** version 0.1.0. The library provides a conversational
 > `Agent.ask()` interface, typed tool definitions, a tool registry and an
@@ -194,11 +194,17 @@ Script paths must resolve inside `scripts_root`. The executor does not invoke
 a shell, starts Python in isolated mode, passes a restricted environment, checks
 the exit code, validates JSON input and output, and enforces a timeout.
 
+The default input and stdout limits are 1 MB each; each script can override
+its timeout and input/output limits at registration. Stdout is drained while
+the child runs so retained output memory stays bounded. Stderr is retained
+only as a short diagnostic tail.
+
 **Security note:** a child process is not a complete security sandbox. A
 registered script still runs with the operating-system permissions of the
-parent application. Register only trusted scripts; use OS-level sandboxing and
-resource limits before executing untrusted code. The current output-size check
-is applied after the subprocess has completed, so it is not a hard memory limit.
+parent application. The timeout terminates the direct child process, not
+necessarily any descendants it may have created. Register only trusted scripts;
+use OS-level sandboxing, process-tree controls and resource limits before
+executing untrusted code.
 
 
 ### Model-driven tool execution
