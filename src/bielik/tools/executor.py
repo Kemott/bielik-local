@@ -16,11 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..exceptions import BielikError
 from .registry import ToolRegistry
 from .schema import validate_arguments
 
 
-class ToolExecutionError(RuntimeError):
+class ToolExecutionError(BielikError, RuntimeError):
     """A tool failed while being executed."""
 
 
