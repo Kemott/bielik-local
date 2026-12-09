@@ -243,6 +243,8 @@ class Agent:
             calls = item.get("tool_calls")
             if calls is not None and not isinstance(calls, list):
                 raise AgentStateError(f"history[{index}].tool_calls must be a list or null")
+            if calls is not None and role != "assistant":
+                raise AgentStateError(f"history[{index}].tool_calls are only valid on assistant messages")
             if calls is not None:
                 try:
                     json.dumps(calls, ensure_ascii=False, allow_nan=False)
