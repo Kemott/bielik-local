@@ -194,6 +194,23 @@ are denied. The loop stops at its configured iteration limit and raises
 `ToolLoopLimitError`; individual tool failures are returned to the model as
 structured error results.
 
+### Saving and restoring a conversation
+
+The agent can export or save its conversation history as JSON and restore it
+later. The file contains message history and tool-call metadata, but not the
+model weights, registered tool implementations, pending operating-system
+processes, or a full resumable organization task.
+
+```python
+agent.save_state("./state/assistant.json")
+
+# After creating an Agent with the desired model:
+agent.load_state("./state/assistant.json")
+```
+
+Saving uses an atomic file replacement so an interrupted write is less likely
+to leave a partially written checkpoint. The state format is versioned.
+
 ## Development
 
 Clone the repository and install it in editable mode:
@@ -212,7 +229,7 @@ python -m unittest discover -s tests -v
 
 ## Roadmap
 
-- Persistent execution state and resumable agent work
+- Full task-level checkpoints, execution budgets and resumable tool workflows
 - Per-tool resource budgets and stronger OS-level process isolation
 
 The existing `Agent.ask()` API remains unchanged and backward-compatible.
