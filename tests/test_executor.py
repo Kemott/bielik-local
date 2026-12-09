@@ -120,6 +120,32 @@ class ToolExecutorTests(unittest.TestCase):
             with self.assertRaises(ToolTimeoutError):
                 executor.execute("wait")
 
+    def test_script_stdout_limit_is_enforced_while_streaming(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "large.py"
+            script.write_text("print('x' * 10000)", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root, max_output_bytes=100)
+            executor.register_script(
+                "large", script,
+                parameters={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+            )
+            with self.assertRaises(ToolProcessError):
+                executor.execute("large")
+
+    def test_script_input_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "echo.py"
+            script.write_text("import json,sys\njson.dump(json.load(sys.stdin),sys.stdout)", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root, max_input_bytes=20)
+            executor.register_script(
+                "echo", script,
+                parameters={"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"], "additionalProperties": False},
+            )
+            with self.assertRaises(ToolProcessError):
+                executor.execute("echo", {"value": "x" * 100})
+
     def test_script_must_return_json(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
