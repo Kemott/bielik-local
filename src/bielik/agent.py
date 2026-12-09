@@ -300,3 +300,15 @@ class Agent:
             self._history.append(
                 Message(role="system", content=self._system_prompt)
             )
+
+    def close(self) -> None:
+        """Release provider resources when the provider supports cleanup."""
+        close = getattr(self._provider, "close", None)
+        if callable(close):
+            close()
+
+    def __enter__(self) -> "Agent":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
