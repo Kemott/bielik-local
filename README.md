@@ -170,6 +170,9 @@ executor.register_script(
         "required": ["value"],
         "additionalProperties": False,
     },
+    timeout=10,
+    max_input_bytes=100_000,
+    max_output_bytes=100_000,
 )
 
 result = executor.execute("calculate", {"value": 21})
@@ -234,7 +237,7 @@ def cancel_order(order_id: str) -> str:
     return f"Cancelled {order_id}"
 
 # Register it with the executor before asking the model to use it.
-executor.registry.register(cancel_order)
+executor = ToolExecutor(ToolRegistry([cancel_order]))
 
 # The agent will not execute this tool unless the callback explicitly approves it.
 answer = agent.ask_with_tools(
@@ -300,7 +303,7 @@ python -m unittest discover -s tests -v
 ## Roadmap
 
 - Full task-level checkpoints, execution budgets and resumable tool workflows
-- Per-tool resource budgets and stronger OS-level process isolation
+- Stronger OS-level process-tree isolation and sandbox integration
 
 The existing `Agent.ask()` API remains unchanged and backward-compatible.
 
