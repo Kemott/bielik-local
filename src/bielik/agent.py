@@ -131,6 +131,7 @@ class Agent:
                 and time.monotonic() - started_at >= max_duration_seconds
             )
 
+        checkpoint()
         for _ in range(max_iterations):
             if time_budget_exceeded():
                 checkpoint()
