@@ -127,6 +127,16 @@ class ToolExecutor:
     def names(self) -> tuple[str, ...]:
         return self.registry.names() + tuple(self._scripts)
 
+    def validate(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Validate arguments without executing the selected tool."""
+        values = arguments if arguments is not None else {}
+        if name in self.registry.names():
+            return self.registry.get(name).validate(values)
+        script = self._scripts.get(name)
+        if script is None:
+            raise KeyError(f"No tool named '{name}' is registered")
+        return validate_arguments(script.parameters, values, tool_name=name)
+
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
         values = arguments if arguments is not None else {}
         if name in self.registry.names():
@@ -134,7 +144,7 @@ class ToolExecutor:
         script = self._scripts.get(name)
         if script is None:
             raise KeyError(f"No tool named '{name}' is registered")
-        validated = validate_arguments(script.parameters, values, tool_name=name)
+        validated = self.validate(name, values)
         try:
             payload = json.dumps(validated, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError) as error:
