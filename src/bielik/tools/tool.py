@@ -26,11 +26,11 @@ class Tool:
         if not isinstance(self.requires_approval, bool):
             raise TypeError("requires_approval must be a boolean")
 
-        self.name = self.name or self.function.__name__
+        self.name = self.name or getattr(self.function, "__name__", type(self.function).__name__)
         self.description = (
             self.description
             if self.description is not None
-            else (self.function.__doc__ or "").strip()
+            else (getattr(self.function, "__doc__", None) or "").strip()
         )
         if not isinstance(self.name, str) or not _TOOL_NAME.fullmatch(self.name):
             raise ValueError(
