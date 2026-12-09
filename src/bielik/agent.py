@@ -95,17 +95,18 @@ class Agent:
             for call in response.tool_calls:
                 if executed_calls >= max_tool_calls:
                     result = {"error": "tool_call_limit_reached", "message": "The maximum number of tool calls has been reached."}
-                elif executor.requires_approval(call.name) and (
-                    approval_callback is None or not approval_callback(call.name, call.arguments)
-                ):
-                    result = {"error": "approval_required", "message": "Execution was not approved."}
                 else:
-                    executed_calls += 1
                     try:
-                        value = executor.execute(call.name, call.arguments)
-                        result = {"ok": True, "result": value}
-                        # Ensure tool output can be represented in the model conversation.
-                        json.dumps(result, ensure_ascii=False, allow_nan=False)
+                        if executor.requires_approval(call.name) and (
+                            approval_callback is None or not approval_callback(call.name, call.arguments)
+                        ):
+                            result = {"error": "approval_required", "message": "Execution was not approved."}
+                        else:
+                            executed_calls += 1
+                            value = executor.execute(call.name, call.arguments)
+                            result = {"ok": True, "result": value}
+                            # Ensure tool output can be represented in the model conversation.
+                            json.dumps(result, ensure_ascii=False, allow_nan=False)
                     except Exception as error:
                         result = {"error": type(error).__name__, "message": str(error)}
 
