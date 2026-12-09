@@ -335,7 +335,7 @@ python -m unittest discover -s tests -v
 
 ## Roadmap
 
-- Full task-level checkpoints, execution budgets and resumable tool workflows
+- Full task-level checkpoints and resumable tool workflows
 - Stronger OS-level process-tree isolation and sandbox integration
 
 The existing `Agent.ask()` API remains unchanged and backward-compatible.
