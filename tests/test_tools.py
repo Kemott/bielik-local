@@ -32,6 +32,14 @@ class ToolDefinitionTests(unittest.TestCase):
         with self.assertRaises(ValueError): item.invoke({})
         with self.assertRaises(ValueError): item.invoke({"name":"Ada","extra":True})
         with self.assertRaises(TypeError): item.invoke({"name":42})
+    def test_callable_object_can_be_registered(self):
+        class Greeter:
+            def __call__(self, name: str) -> str:
+                return f"Hello {name}"
+        item = Tool(Greeter())
+        self.assertEqual(item.name, "Greeter")
+        self.assertEqual(item.invoke({"name": "Ada"}), "Hello Ada")
+
     def test_untyped_and_variadic_parameters_rejected(self):
         def untyped(value): return value
         with self.assertRaises(TypeError): Tool(untyped)
