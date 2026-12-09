@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from typing import Any
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 @dataclass(frozen=True)
 class ToolCall:
     """A function invocation requested by the model."""
@@ -70,9 +74,7 @@ class ModelResponse:
                 try:
                     arguments = json.loads(
                         raw_arguments,
-                        parse_constant=lambda value: (_ for _ in ()).throw(
-                            ValueError(f"Invalid JSON constant: {value}")
-                        ),
+                        parse_constant=_reject_json_constant,
                     )
                 except (json.JSONDecodeError, ValueError) as error:
                     raise ValueError(
