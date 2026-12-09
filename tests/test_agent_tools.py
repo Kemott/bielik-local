@@ -129,6 +129,23 @@ class AgentToolLoopTests(unittest.TestCase):
         self.assertEqual(checkpoints[-1]["history"][-1]["content"], "Finished.")
         self.assertEqual(agent._history[-1].content, "Finished.")
 
+    def test_total_tool_result_bytes_never_exceed_budget(self):
+        @tool
+        def large(value: str) -> str:
+            return value
+        executor = ToolExecutor(ToolRegistry([large]))
+        agent = self.make_agent([
+            ModelResponse(None, (
+                ToolCall("call_1", "large", {"value": "a" * 50}),
+                ToolCall("call_2", "large", {"value": "b" * 100}),
+            )),
+            ModelResponse("Finished."),
+        ])
+        agent.ask_with_tools("Run", executor, max_tool_result_bytes=64)
+        tool_messages = [message for message in agent._history if message.role == "tool"]
+        total = sum(len(message.content.encode("utf-8")) for message in tool_messages)
+        self.assertLessEqual(total, 64)
+
     def test_enforces_execution_time_budget(self):
         @tool
         def ping() -> str:
