@@ -1,4 +1,4 @@
-"""Conversational and tool-using interface for a local Bielik model."""
+"""Conversational and tool-using interface over pluggable model providers."""
 import json
 import math
 import os
@@ -24,7 +24,7 @@ class ToolLoopLimitError(BielikError, RuntimeError):
 
 
 class Agent:
-    """Run a local Bielik model and retain conversation history."""
+    """Run a model provider and retain conversation history."""
 
     def __init__(
         self,
