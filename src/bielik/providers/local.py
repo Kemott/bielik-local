@@ -37,3 +37,7 @@ class BielikLocalProvider:
 
     def generate(self, messages: Sequence[Message]) -> str:
         return self.model.generate(messages)
+
+    def close(self) -> None:
+        """Release the underlying local model resources."""
+        self.model.close()
