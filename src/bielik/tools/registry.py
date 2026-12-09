@@ -9,11 +9,11 @@ class ToolRegistry:
     def __init__(self,tools:Iterable[Tool|Callable[...,Any]]|None=None)->None:
         self._tools:dict[str,Tool]={}
         for item in tools or (): self.register(item)
-    def register(self,item:Tool|Callable[...,Any],*,name:str|None=None,description:str|None=None)->Tool:
+    def register(self,item:Tool|Callable[...,Any],*,name:str|None=None,description:str|None=None,requires_approval:bool=False)->Tool:
         if isinstance(item,Tool):
-            if name is not None or description is not None: raise TypeError("Do not override metadata when registering a Tool")
+            if name is not None or description is not None or requires_approval: raise TypeError("Do not override metadata when registering a Tool")
             registered=item
-        else: registered=Tool(item,name=name,description=description)
+        else: registered=Tool(item,name=name,description=description,requires_approval=requires_approval)
         assert registered.name is not None
         if registered.name in self._tools: raise ValueError(f"A tool named '{registered.name}' is already registered")
         self._tools[registered.name]=registered
