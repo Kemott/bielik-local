@@ -7,7 +7,7 @@ from typing import Callable, Literal
 
 from .config import DEFAULT_CONTEXT_SIZE
 from .message import Message
-from .model import BielikModel
+from .providers import BielikLocalProvider, ModelProvider
 from .response import ModelResponse
 from .tools import ToolExecutor
 
@@ -29,9 +29,17 @@ class Agent:
         system_prompt: str | None = None,
         gpu: bool | Literal["auto"] = "auto",
         context_size: int = DEFAULT_CONTEXT_SIZE,
+        *,
+        provider: ModelProvider | None = None,
     ) -> None:
         """Create an agent, downloading the default model when needed."""
-        self._model = BielikModel(
+        if provider is not None and (
+            model_path is not None or gpu != "auto" or context_size != DEFAULT_CONTEXT_SIZE
+        ):
+            raise ValueError(
+                "Pass either provider or local model configuration, not both"
+            )
+        self._provider: ModelProvider = provider or BielikLocalProvider(
             model_path=model_path,
             gpu=gpu,
             context_size=context_size,
@@ -49,7 +57,7 @@ class Agent:
             raise ValueError("prompt must not be empty")
 
         messages = [*self._history, Message(role="user", content=prompt)]
-        response = self._model.generate(messages)
+        response = self._provider.generate(messages)
         self._history.extend(
             [
                 Message(role="user", content=prompt),
@@ -87,7 +95,7 @@ class Agent:
         executed_calls = 0
 
         for _ in range(max_iterations):
-            response: ModelResponse = self._model.generate_response(messages, definitions)
+            response: ModelResponse = self._provider.generate_response(messages, definitions)
             messages.append(Message(
                 role="assistant",
                 content=response.content,
