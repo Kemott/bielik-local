@@ -1,0 +1,33 @@
+"""Tool definition and decorator."""
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Any, Callable
+from .schema import schema_from_callable, validate_arguments
+
+@dataclass
+class Tool:
+    """A callable exposed to an agent with validated arguments."""
+    function: Callable[..., Any]
+    name: str | None = None
+    description: str | None = None
+    def __post_init__(self) -> None:
+        if not callable(self.function): raise TypeError("Tool function must be callable")
+        self.name=self.name or self.function.__name__
+        self.description=self.description if self.description is not None else (self.function.__doc__ or "").strip()
+        if not self.name or not self.name.isidentifier(): raise ValueError("Tool name must be a valid Python identifier")
+        self.parameters=schema_from_callable(self.function)
+    @property
+    def definition(self) -> dict[str,Any]:
+        return {"name":self.name,"description":self.description,"parameters":self.parameters}
+    def validate(self,arguments:dict[str,Any])->dict[str,Any]:
+        return validate_arguments(self.parameters,arguments,tool_name=self.name or "tool")
+    def invoke(self,arguments:dict[str,Any]|None=None,**kwargs:Any)->Any:
+        if arguments is not None and kwargs: raise TypeError("Pass arguments as a dictionary or keyword arguments, not both")
+        values=arguments if arguments is not None else kwargs
+        return self.function(**self.validate(values))
+    def __call__(self,*args:Any,**kwargs:Any)->Any: return self.function(*args,**kwargs)
+
+def tool(function:Callable[...,Any]|None=None,*,name:str|None=None,description:str|None=None):
+    """Decorator supporting bare and configured use."""
+    def decorate(target:Callable[...,Any])->Tool: return Tool(target,name=name,description=description)
+    return decorate(function) if function is not None else decorate
