@@ -262,10 +262,10 @@ class Agent:
     def save_state(self, path: str | Path) -> None:
         """Atomically save the conversation snapshot as UTF-8 JSON."""
         destination = Path(path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(self.export_state(), ensure_ascii=False, indent=2, allow_nan=False)
         temporary_path = None
         try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(self.export_state(), ensure_ascii=False, indent=2, allow_nan=False)
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
@@ -281,7 +281,10 @@ class Agent:
             os.replace(temporary_path, destination)
         except OSError as error:
             if temporary_path is not None:
-                temporary_path.unlink(missing_ok=True)
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise AgentStateError(f"Could not save agent state to '{destination}': {error}") from error
 
     def load_state(self, path: str | Path) -> None:
@@ -289,7 +292,7 @@ class Agent:
         source = Path(path)
         try:
             state = json.loads(source.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
             raise AgentStateError(f"Could not read agent state from '{source}': {error}") from error
         self.restore_state(state)
 
