@@ -240,8 +240,26 @@ class Agent:
             if calls is not None:
                 try:
                     json.dumps(calls, ensure_ascii=False, allow_nan=False)
+                    ModelResponse.from_chat_completion({
+                        "choices": [{"message": {
+                            "content": message_content,
+                            "tool_calls": calls,
+                        }}]
+                    })
                 except (TypeError, ValueError) as error:
-                    raise AgentStateError(f"history[{index}].tool_calls must contain JSON data") from error
+                    raise AgentStateError(f"history[{index}].tool_calls are invalid") from error
+            if role in {"system", "user"} and not isinstance(message_content, str):
+                raise AgentStateError(f"history[{index}].content must be a string")
+            if role == "tool" and (
+                not isinstance(message_content, str)
+                or not optional_strings["name"]
+                or not optional_strings["tool_call_id"]
+            ):
+                raise AgentStateError(f"history[{index}] is an incomplete tool result")
+            if role != "tool" and optional_strings["tool_call_id"] is not None:
+                raise AgentStateError(f"history[{index}] cannot have a tool_call_id")
+            if role == "system" and (index != 0 or message_content != system_prompt):
+                raise AgentStateError("Only the first message may contain the configured system prompt")
             restored.append(Message(
                 role=role,
                 content=message_content,
