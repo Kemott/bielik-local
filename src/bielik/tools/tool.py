@@ -13,6 +13,7 @@ class Tool:
     function: Callable[..., Any]
     name: str | None = None
     description: str | None = None
+    requires_approval: bool = False
     parameters: dict[str, Any] = field(init=False)
 
     def __post_init__(self) -> None:
