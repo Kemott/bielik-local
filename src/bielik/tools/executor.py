@@ -6,6 +6,7 @@ by arbitrary path or command text supplied by a model.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -44,12 +45,27 @@ class ScriptTool:
             raise ValueError("Script tool name must contain only letters, numbers, underscores or hyphens (max 64 characters)")
         if not isinstance(self.parameters, dict) or self.parameters.get("type") != "object":
             raise TypeError("Script tool parameters must be an object JSON Schema")
-        if not isinstance(self.parameters.get("properties", {}), dict):
-            raise TypeError("Script tool schema properties must be a dictionary")
-        if not isinstance(self.parameters.get("required", []), list):
-            raise TypeError("Script tool schema required must be a list")
+        properties = self.parameters.get("properties", {})
+        required = self.parameters.get("required", [])
+        if not isinstance(properties, dict) or not all(
+            isinstance(key, str) and isinstance(value, dict)
+            for key, value in properties.items()
+        ):
+            raise TypeError("Script tool schema properties must map strings to schema objects")
+        if not isinstance(required, list) or not all(isinstance(key, str) for key in required):
+            raise TypeError("Script tool schema required must be a list of strings")
+        if any(key not in properties for key in required):
+            raise ValueError("Every required script argument must be declared in properties")
         if self.parameters.get("additionalProperties", False) is not False:
             raise ValueError("Script tool schemas must set additionalProperties to false")
+        if not isinstance(self.description, str):
+            raise TypeError("Script tool description must be a string")
+        if not isinstance(self.requires_approval, bool):
+            raise TypeError("requires_approval must be a boolean")
+        try:
+            json.dumps(self.parameters, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise TypeError("Script tool schema must contain JSON-compatible values") from error
 
     @property
     def definition(self) -> dict[str, Any]:
@@ -70,10 +86,19 @@ class ToolExecutor:
         timeout: float = 30.0,
         max_output_bytes: int = 1_000_000,
     ) -> None:
-        if timeout <= 0:
-            raise ValueError("timeout must be greater than zero")
-        if max_output_bytes <= 0:
-            raise ValueError("max_output_bytes must be greater than zero")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be a finite number greater than zero")
+        if (
+            not isinstance(max_output_bytes, int)
+            or isinstance(max_output_bytes, bool)
+            or max_output_bytes <= 0
+        ):
+            raise ValueError("max_output_bytes must be a positive integer")
         self.registry = registry or ToolRegistry()
         self.scripts_root = Path(scripts_root).resolve() if scripts_root is not None else None
         self.timeout = float(timeout)
