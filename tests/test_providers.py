@@ -5,9 +5,10 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from bielik import Agent, APIModelProvider, BielikLocalProvider, ProviderError, RemoteGPUProvider
+from bielik import Agent, APIModelProvider, BielikLocalProvider, ProviderError, ProviderTimeoutError, RemoteGPUProvider
 from bielik.message import Message
 from bielik.response import ToolCall
 
@@ -87,6 +88,34 @@ class APIModelProviderTests(unittest.TestCase):
             APIModelProvider(model="m", base_url="file:///tmp/model")
         with self.assertRaises(ValueError):
             APIModelProvider(model="m", base_url="https://example.test", timeout=0)
+
+    def test_translates_network_timeout(self):
+        provider = APIModelProvider(model="m", base_url="https://models.example.test/v1")
+        with patch(
+            "bielik.providers.remote.urlopen",
+            side_effect=URLError(TimeoutError("timed out")),
+        ):
+            with self.assertRaises(ProviderTimeoutError):
+                provider.generate([Message(role="user", content="Hi")])
+
+    def test_reports_http_error_without_exposing_credentials(self):
+        provider = APIModelProvider(
+            model="m",
+            base_url="https://models.example.test/v1",
+            api_key="do-not-print",
+        )
+        error = HTTPError(
+            "https://models.example.test/v1/chat/completions",
+            429,
+            "rate limited",
+            {},
+            BytesIO(b"rate limit"),
+        )
+        with patch("bielik.providers.remote.urlopen", side_effect=error):
+            with self.assertRaises(ProviderError) as raised:
+                provider.generate([Message(role="user", content="Hi")])
+        self.assertIn("HTTP 429", str(raised.exception))
+        self.assertNotIn("do-not-print", str(raised.exception))
 
     def test_remote_gpu_provider_uses_same_compatible_contract(self):
         provider = RemoteGPUProvider(model="served-model", base_url="http://gpu-box:8000/v1")
