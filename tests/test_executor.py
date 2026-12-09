@@ -70,6 +70,30 @@ class ToolExecutorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 executor.execute("echo", {"unknown": "x"})
 
+    def test_script_tools_require_approval_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "noop.py"
+            script.write_text("print('{}')", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root)
+            executor.register_script(
+                "noop", script,
+                parameters={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+            )
+            self.assertTrue(executor.requires_approval("noop"))
+
+    def test_rejects_malformed_script_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "noop.py"
+            script.write_text("print('{}')", encoding="utf-8")
+            executor = ToolExecutor(scripts_root=root)
+            with self.assertRaises(ValueError):
+                executor.register_script(
+                    "noop", script,
+                    parameters={"type": "object", "properties": {}, "required": ["missing"], "additionalProperties": False},
+                )
+
     def test_script_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
