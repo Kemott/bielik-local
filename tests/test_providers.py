@@ -131,6 +131,18 @@ class AgentProviderTests(unittest.TestCase):
         self.assertEqual(agent.ask("Hello"), "remote response")
         provider.generate.assert_called_once()
 
+    def test_agent_closes_provider_when_requested(self):
+        provider = Mock()
+        agent = Agent(provider=provider)
+        agent.close()
+        provider.close.assert_called_once()
+
+    def test_agent_context_manager_closes_provider(self):
+        provider = Mock()
+        with Agent(provider=provider) as agent:
+            self.assertIsNotNone(agent)
+        provider.close.assert_called_once()
+
     def test_local_configuration_and_provider_cannot_be_mixed(self):
         with self.assertRaises(ValueError):
             Agent(model_path="model.gguf", provider=Mock())
