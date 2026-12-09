@@ -68,6 +68,40 @@ class AgentToolLoopTests(unittest.TestCase):
         self.assertEqual(answer, "Done.")
         self.assertIn('"result": "OK"', agent._history[-2].content)
 
+    def test_approval_callback_receives_validated_arguments(self):
+        @tool(requires_approval=True)
+        def change(value: int) -> str:
+            return str(value)
+        executor = ToolExecutor(ToolRegistry([change]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "change", {"value": 7}),)),
+            ModelResponse("Done."),
+        ])
+        seen = []
+        agent.ask_with_tools(
+            "Change it",
+            executor,
+            approval_callback=lambda name, arguments: seen.append((name, arguments)) or True,
+        )
+        self.assertEqual(seen, [("change", {"value": 7})])
+
+    def test_invalid_arguments_are_not_sent_to_approval_callback(self):
+        @tool(requires_approval=True)
+        def change(value: int) -> str:
+            return str(value)
+        executor = ToolExecutor(ToolRegistry([change]))
+        agent = self.make_agent([
+            ModelResponse(None, (ToolCall("call_1", "change", {"value": "wrong"}),)),
+            ModelResponse("I could not do that."),
+        ])
+        seen = []
+        agent.ask_with_tools(
+            "Change it",
+            executor,
+            approval_callback=lambda name, arguments: seen.append(arguments) or True,
+        )
+        self.assertEqual(seen, [])
+
     def test_enforces_model_iteration_limit(self):
         @tool
         def ping() -> str:
