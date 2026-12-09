@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -85,6 +86,7 @@ class ToolExecutor:
         scripts_root: str | Path | None = None,
         timeout: float = 30.0,
         max_output_bytes: int = 1_000_000,
+        max_input_bytes: int = 1_000_000,
     ) -> None:
         if (
             isinstance(timeout, bool)
@@ -102,7 +104,14 @@ class ToolExecutor:
         self.registry = registry or ToolRegistry()
         self.scripts_root = Path(scripts_root).resolve() if scripts_root is not None else None
         self.timeout = float(timeout)
-        self.max_output_bytes = int(max_output_bytes)
+        self.max_output_bytes = max_output_bytes
+        if (
+            not isinstance(max_input_bytes, int)
+            or isinstance(max_input_bytes, bool)
+            or max_input_bytes <= 0
+        ):
+            raise ValueError("max_input_bytes must be a positive integer")
+        self.max_input_bytes = max_input_bytes
         self._scripts: dict[str, ScriptTool] = {}
 
     def register_script(
@@ -175,38 +184,110 @@ class ToolExecutor:
         except (TypeError, ValueError) as error:
             raise TypeError(f"Arguments for script tool '{name}' must be JSON serializable") from error
 
+        if len(payload.encode("utf-8")) > self.max_input_bytes:
+            raise ToolProcessError(
+                f"Arguments for script tool '{name}' exceed the {self.max_input_bytes}-byte input limit"
+            )
+
         # Pass only a small, predictable environment to the child. No shell is used.
         env = {"PYTHONIOENCODING": "utf-8"}
         for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
             if key in os.environ:
                 env[key] = os.environ[key]
+
+        stdout_data = bytearray()
+        stderr_tail = bytearray()
+        stdout_exceeded = threading.Event()
+
         try:
-            completed = subprocess.run(
+            process = subprocess.Popen(
                 [sys.executable, "-I", str(script.script_path)],
-                input=payload,
-                text=True,
-                encoding="utf-8",
-                capture_output=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 cwd=str(self.scripts_root),
                 env=env,
-                timeout=self.timeout,
-                check=False,
             )
-        except subprocess.TimeoutExpired as error:
-            raise ToolTimeoutError(f"Script tool '{name}' exceeded {self.timeout:g} seconds") from error
         except OSError as error:
             raise ToolProcessError(f"Could not start script tool '{name}': {error}") from error
 
-        stdout = completed.stdout or ""
-        stderr = completed.stderr or ""
-        if len(stdout.encode("utf-8")) > self.max_output_bytes:
-            raise ToolProcessError(f"Script tool '{name}' exceeded the {self.max_output_bytes}-byte stdout limit")
-        if completed.returncode != 0:
-            detail = stderr[-4000:].strip()
+        def read_stdout() -> None:
+            assert process.stdout is not None
+            while True:
+                chunk = process.stdout.read(8192)
+                if not chunk:
+                    break
+                remaining = self.max_output_bytes - len(stdout_data)
+                if remaining > 0:
+                    stdout_data.extend(chunk[:remaining])
+                if len(chunk) > remaining:
+                    stdout_exceeded.set()
+
+        def read_stderr() -> None:
+            assert process.stderr is not None
+            while True:
+                chunk = process.stderr.read(8192)
+                if not chunk:
+                    break
+                stderr_tail.extend(chunk)
+                if len(stderr_tail) > 4000:
+                    del stderr_tail[:-4000]
+
+        def write_stdin() -> None:
+            assert process.stdin is not None
+            try:
+                process.stdin.write(payload.encode("utf-8"))
+                process.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                process.stdin.close()
+
+        readers = [
+            threading.Thread(target=read_stdout, daemon=True),
+            threading.Thread(target=read_stderr, daemon=True),
+        ]
+        writer = threading.Thread(target=write_stdin, daemon=True)
+        for thread in readers:
+            thread.start()
+        writer.start()
+
+        try:
+            return_code = process.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired as error:
+            process.kill()
+            process.wait()
+            writer.join(timeout=1)
+            for thread in readers:
+                thread.join(timeout=1)
+            raise ToolTimeoutError(
+                f"Script tool '{name}' exceeded {self.timeout:g} seconds"
+            ) from error
+
+        writer.join(timeout=1)
+        for thread in readers:
+            thread.join(timeout=1)
+        if any(thread.is_alive() for thread in readers):
             raise ToolProcessError(
-                f"Script tool '{name}' exited with code {completed.returncode}"
-                + (f": {detail}" if detail else "")
+                f"Script tool '{name}' left output streams open after exiting"
             )
+        if stdout_exceeded.is_set():
+            raise ToolProcessError(
+                f"Script tool '{name}' exceeded the {self.max_output_bytes}-byte stdout limit"
+            )
+
+        stderr = stderr_tail.decode("utf-8", errors="replace").strip()
+        if return_code != 0:
+            raise ToolProcessError(
+                f"Script tool '{name}' exited with code {return_code}"
+                + (f": {stderr}" if stderr else "")
+            )
+        try:
+            stdout = stdout_data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ToolProcessError(
+                f"Script tool '{name}' returned non-UTF-8 stdout"
+            ) from error
         try:
             return json.loads(stdout)
         except json.JSONDecodeError as error:
