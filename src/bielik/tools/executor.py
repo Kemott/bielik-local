@@ -283,7 +283,10 @@ class ToolExecutor:
         try:
             return_code = process.wait(timeout=execution_timeout)
         except subprocess.TimeoutExpired as error:
-            process.kill()
+            try:
+                process.kill()
+            except OSError:
+                pass
             process.wait()
             writer.join(timeout=1)
             for thread in readers:
