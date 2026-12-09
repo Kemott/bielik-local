@@ -212,9 +212,8 @@ python -m unittest discover -s tests -v
 
 ## Roadmap
 
-- Structured model responses and tool-call messages
-- A bounded agent loop with iteration limits, approval hooks and execution budgets
 - Persistent execution state and resumable agent work
+- Per-tool resource budgets and stronger OS-level process isolation
 
 The existing `Agent.ask()` API remains unchanged and backward-compatible.
 
