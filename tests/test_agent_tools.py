@@ -35,8 +35,8 @@ class AgentToolLoopTests(unittest.TestCase):
         self.assertEqual(answer, "The result is 5.")
         self.assertEqual(agent._history[-1], Message(role="assistant", content="The result is 5."))
         second_messages = agent._model.generate_response.call_args_list[1].args[0]
-        self.assertEqual(second_messages[-1].role, "tool")
-        self.assertEqual(second_messages[-1].tool_call_id, "call_1")
+        self.assertEqual(second_messages[-2].role, "tool")
+        self.assertEqual(second_messages[-2].tool_call_id, "call_1")
 
     def test_requires_explicit_approval_for_marked_tool(self):
         @tool(requires_approval=True)
@@ -51,7 +51,7 @@ class AgentToolLoopTests(unittest.TestCase):
         answer = agent.ask_with_tools("Erase data", executor)
 
         self.assertEqual(answer, "I did not perform the operation.")
-        self.assertIn("approval_required", agent._history[-1].content)
+        self.assertIn("approval_required", agent._history[-2].content)
 
     def test_approval_callback_can_authorize_tool(self):
         @tool(requires_approval=True)
