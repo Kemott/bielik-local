@@ -177,6 +177,9 @@ def cancel_order(order_id: str) -> str:
     """Cancel an order."""
     return f"Cancelled {order_id}"
 
+# Register it with the executor before asking the model to use it.
+executor.registry.register(cancel_order)
+
 # The agent will not execute this tool unless the callback explicitly approves it.
 answer = agent.ask_with_tools(
     "Cancel order A-123.",
