@@ -13,6 +13,7 @@ from .exceptions import (
 )
 from .hardware import supports_cuda
 from .message import Message
+from .response import ModelResponse
 
 GpuMode = bool | Literal["auto"]
 
@@ -108,22 +109,44 @@ class BielikModel:
             options["n_gpu_layers"] = -1
         return llama_class(**options)
 
-    def generate(self, messages: Sequence[Message]) -> str:
-        """Generate one response for the given conversation."""
+    def generate_response(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]] | None = None,
+        *,
+        tool_choice: str = "auto",
+    ) -> ModelResponse:
+        """Generate a structured response, optionally enabling function tools."""
+        options: dict[str, Any] = {
+            "messages": [message.as_dict() for message in messages],
+        }
+        if tools:
+            options["tools"] = [
+                {"type": "function", "function": definition}
+                for definition in tools
+            ]
+            options["tool_choice"] = tool_choice
         try:
-            result = self._model.create_chat_completion(
-                messages=[message.as_dict() for message in messages]
-            )
-            content = result["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
+            result = self._model.create_chat_completion(**options)
+            return ModelResponse.from_chat_completion(result)
+        except ValueError as exc:
             raise ModelGenerationError(
-                "llama.cpp returned an invalid chat completion response"
+                f"llama.cpp returned an invalid structured response: {exc}"
             ) from exc
         except Exception as exc:
             raise ModelGenerationError(f"Model generation failed: {exc}") from exc
 
-        if not isinstance(content, str):
+    def generate(self, messages: Sequence[Message]) -> str:
+        """Generate one text response for the given conversation."""
+        response = self.generate_response(messages)
+        if response.content is None:
             raise ModelGenerationError(
-                "llama.cpp returned a response without text content"
+                "llama.cpp returned tool calls when a text response was expected"
             )
-        return content
+        return response.content
+
+    def close(self) -> None:
+        """Release backend resources when the llama.cpp binding exposes close()."""
+        close = getattr(self._model, "close", None)
+        if callable(close):
+            close()

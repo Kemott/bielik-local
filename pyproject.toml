@@ -5,12 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bielik-local"
 version = "0.1.0"
-description = "Local Bielik language models powered by llama.cpp"
+description = "Local and remote language model agents with tool execution"
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
+dependencies = []
+
+[project.optional-dependencies]
+local = [
     "huggingface-hub>=0.24,<3",
     "llama-cpp-python>=0.3.38",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+bielik = ["py.typed"]

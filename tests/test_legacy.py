@@ -18,7 +18,7 @@ from bielik.model import BielikModel
 
 class AgentTests(unittest.TestCase):
     def test_ask_returns_text_and_remembers_conversation(self) -> None:
-        with patch("bielik.agent.BielikModel") as model_class:
+        with patch("bielik.agent.BielikLocalProvider") as model_class:
             model_class.return_value.generate.return_value = "Poznań leży nad Wartą."
             agent = Agent(system_prompt="Odpowiadaj krótko.")
 
@@ -37,7 +37,7 @@ class AgentTests(unittest.TestCase):
             )
 
     def test_clear_preserves_system_prompt(self) -> None:
-        with patch("bielik.agent.BielikModel"):
+        with patch("bielik.agent.BielikLocalProvider"):
             agent = Agent(system_prompt="Odpowiadaj krótko.")
             agent._history.append(Message(role="user", content="Pytanie"))
 
